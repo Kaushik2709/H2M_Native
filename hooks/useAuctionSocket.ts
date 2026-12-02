@@ -1,10 +1,10 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { AppState, AppStateStatus } from 'react-native';
-import { API_BASE } from '../config/api';
+import { AppState } from 'react-native';
+import { AUCTION_WS_BASE } from '../config/api';
 import { Auction, Bid } from '../services/auction.service';
 
-// Convert http:// to ws://
-const WS_URL = (API_BASE || '').replace('http', 'ws') + '/ws/auction';
+// Base WebSocket URL for Go auction server
+const WS_URL = `${AUCTION_WS_BASE}/ws`;
 
 // Connection states for better UI feedback
 export type ConnectionState = 'connecting' | 'connected' | 'disconnected' | 'reconnecting' | 'error';
@@ -79,9 +79,9 @@ export const useAuctionSocket = (auctionId: string | null): UseAuctionSocketRetu
 
   // Refs
   const socketRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const pingIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const appStateRef = useRef(AppState.currentState);
 
   // Constants
   const MAX_RECONNECT_ATTEMPTS = 15;
@@ -124,7 +124,7 @@ export const useAuctionSocket = (auctionId: string | null): UseAuctionSocketRetu
 
   // Connect to WebSocket
   const connect = useCallback(() => {
-    if (!auctionId) {
+    if (!auctionId || !AUCTION_WS_BASE) {
       setConnectionState('disconnected');
       return;
     }
@@ -305,7 +305,7 @@ export const useAuctionSocket = (auctionId: string | null): UseAuctionSocketRetu
   // Handle app state changes (background/foreground)
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextAppState) => {
-      if (appStateRef.current.match(/inactive|background/) && nextAppState === 'active') {
+      if ((appStateRef.current === 'inactive' || appStateRef.current === 'background') && nextAppState === 'active') {
         // App came to foreground - reconnect if needed
         if (!isConnected && auctionId) {
           console.log('📱 App active - reconnecting WebSocket');

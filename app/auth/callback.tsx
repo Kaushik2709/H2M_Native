@@ -1,68 +1,72 @@
-import { useEffect } from 'react';
-import { View, Text, ActivityIndicator } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { authService } from '../../services/auth.service';
+import React, { useEffect, useRef } from "react";
+import { ActivityIndicator, Platform, Text, View } from "react-native";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { authService } from "../../services/auth.service";
+import { useAuth } from "../../contexts/AuthContext";
+import { useToast } from "../../components/ui/ToastBanner";
 
 export default function AuthCallback() {
   const router = useRouter();
+  const { refreshUser } = useAuth();
+  const { showToast } = useToast();
   const params = useLocalSearchParams<{
-    token?: string;
-    refreshToken?: string;
-    userId?: string;
+    code?: string;
     error?: string;
   }>();
 
+  const started = useRef(false);
+
   useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    const returnToApp = () => {
+      if (Platform.OS !== "web" && router.canGoBack()) router.back();
+      else router.replace("/(drawer)/(tabs)/Profile");
+    };
     const handleCallback = async () => {
       try {
-        // Check for error first
         if (params.error) {
-          console.error('OAuth error:', params.error);
-          router.replace('/(drawer)/Profile');
+          showToast("Sign-in failed", "Google sign-in could not be completed. Please try again.", "error");
+          returnToApp();
           return;
         }
 
-        // Extract tokens from URL parameters
-        const { token, refreshToken } = params;
-
-        if (token && refreshToken) {
-          console.log('✅ Received tokens, storing...');
-          
-          // Store tokens
-          await authService.setTokens(token, refreshToken);
-          
-          // Fetch user profile
-          const profileResponse = await authService.getProfile();
-          if (profileResponse.success && profileResponse.data) {
-            await authService.setUser(profileResponse.data);
-            console.log('✅ User profile loaded');
-          }
-
-          // Small delay to ensure state is updated
-          setTimeout(() => {
-            router.replace('/(drawer)/Profile');
-          }, 500);
-        } else {
-          console.error('❌ Missing tokens in callback');
-          router.replace('/(drawer)/Profile');
+        // Check URL hash fragment on web as well (#code=...)
+        let hashCode: string | null = null;
+        if (Platform.OS === "web" && typeof window !== "undefined" && window.location.hash) {
+          const hashParams = new URLSearchParams(window.location.hash.slice(1));
+          hashCode = hashParams.get("code");
         }
-      } catch (error) {
-        console.error('❌ Error handling OAuth callback:', error);
-        router.replace('/(drawer)/Profile');
+
+        const code = params.code || hashCode;
+        if (code) {
+          if (Platform.OS === "web") window.history.replaceState(null, "", window.location.pathname);
+          const res = await authService.exchangeGoogleCode(String(code));
+          if (res.success) {
+            await refreshUser();
+            showToast("Signed in", "Welcome to Hand2Mart", "success");
+          } else {
+            showToast("Sign-in failed", res.error || "Code exchange failed", "error");
+          }
+          returnToApp();
+          return;
+        }
+
+        returnToApp();
+      } catch (err: any) {
+        showToast("Sign-in error", err?.message || "Failed to complete sign-in", "error");
+        returnToApp();
       }
     };
 
-    // Only run if we have params
-    if (params.token || params.error) {
-      handleCallback();
-    }
-  }, [params.token, params.refreshToken, params.error, router]);
+    void handleCallback();
+  }, [params.code, params.error, refreshUser, router, showToast]);
 
   return (
-    <View className="flex-1 bg-gray-50 items-center justify-center">
-      <ActivityIndicator size="large" color="#3B82F6" />
-      <Text className="text-gray-600 mt-4">Completing sign in...</Text>
+    <View className="flex-1 bg-[#F6F7F3] items-center justify-center px-6">
+      <ActivityIndicator size="large" color="#0F172A" />
+      <Text className="text-slate-800 font-bold text-base mt-4">Completing sign-in…</Text>
+      <Text className="text-slate-400 text-xs mt-1">Securing your Hand2Mart session</Text>
     </View>
   );
 }
-

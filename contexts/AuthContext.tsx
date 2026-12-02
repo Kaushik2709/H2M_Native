@@ -4,19 +4,18 @@ import React, {
   useState,
   useEffect,
   ReactNode,
-  useCallback,
 } from "react";
-import { authService, type AuthResponse, type User } from "../services/auth.service";
-import { onAuthError } from "../services/api.client";
+import { authService, User, AuthResponse } from "../services/auth.service";
 
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   signInWithGoogle: () => Promise<AuthResponse>;
+  dealerLogin: (email: string, password: string) => Promise<AuthResponse>;
+  dealerRegister: (data: Parameters<typeof authService.dealerRegister>[0]) => Promise<AuthResponse>;
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
-  updateProfile: (updates: Partial<User>) => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -37,8 +36,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Initialize auth on mount
   useEffect(() => {
+    const unsubscribe = authService.onAuthStateInvalidated(() => {
+      setUser(null);
+    });
+
     const initializeAuth = async () => {
       try {
         await authService.initialize();
@@ -46,8 +48,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
         if (currentUser) {
           setUser(currentUser);
-        } else if (await authService.isAuthenticated()) {
-          // Token exists but no user data, fetch profile
+        } else if (authService.isAuthenticated()) {
           const profileResponse = await authService.getProfile();
           if (profileResponse.success && profileResponse.data) {
             setUser(profileResponse.data);
@@ -61,56 +62,49 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
 
     initializeAuth();
-  }, []);
-
-  // Listen for auth errors (e.g., token expired)
-  useEffect(() => {
-    const unsubscribe = onAuthError(() => {
-      console.log("Auth error detected, signing out...");
-      setUser(null);
-    });
-
     return unsubscribe;
   }, []);
 
-  const signInWithGoogle = useCallback(async (): Promise<AuthResponse> => {
+  const signInWithGoogle = async (): Promise<AuthResponse> => {
     try {
-      setIsLoading(true);
-      const response = await authService.signInWithGoogle();
-
+      const response = await authService.signInWithGoogleWebBrowser();
       if (response.success && response.data) {
         setUser(response.data.user);
       }
-
       return response;
     } catch (error: any) {
-      console.error("Sign in error:", error);
       return {
         success: false,
-        error: error.message || "Failed to sign in",
+        error: error?.message || "Failed to sign in",
       };
-    } finally {
-      setIsLoading(false);
     }
-  }, []);
+  };
 
-  const signOut = useCallback(async (): Promise<void> => {
+  const dealerLogin = async (email: string, password: string): Promise<AuthResponse> => {
+    const response = await authService.dealerLogin(email, password);
+    if (response.success && response.data) setUser(response.data.user);
+    return response;
+  };
+
+  const dealerRegister = async (data: Parameters<typeof authService.dealerRegister>[0]): Promise<AuthResponse> => {
+    const response = await authService.dealerRegister(data);
+    if (response.success && response.data) setUser(response.data.user);
+    return response;
+  };
+
+  const signOut = async (): Promise<void> => {
     try {
       setIsLoading(true);
-      // Clear UI state immediately
       setUser(null);
-      // Then clear backend/storage
       await authService.signOut();
-    } catch (error) {
-      console.error("Sign out error:", error);
-      // Ensure user is cleared even on error
+    } catch {
       setUser(null);
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  };
 
-  const refreshUser = useCallback(async (): Promise<void> => {
+  const refreshUser = async (): Promise<void> => {
     try {
       const profileResponse = await authService.getProfile();
       if (profileResponse.success && profileResponse.data) {
@@ -119,33 +113,24 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     } catch (error) {
       console.error("Error refreshing user:", error);
     }
-  }, []);
-
-  const updateProfile = useCallback(async (updates: Partial<User>): Promise<boolean> => {
-    try {
-      const response = await authService.updateProfile(updates);
-      if (response.success && response.data) {
-        setUser(response.data);
-        return true;
-      }
-      return false;
-    } catch (error) {
-      console.error("Error updating profile:", error);
-      return false;
-    }
-  }, []);
-
-  const isAuthenticated = !!user;
-
-  const value: AuthContextType = {
-    user,
-    isLoading,
-    isAuthenticated,
-    signInWithGoogle,
-    signOut,
-    refreshUser,
-    updateProfile,
   };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  const isAuthenticated = !!user && authService.isAuthenticated();
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        isLoading,
+        isAuthenticated,
+        signInWithGoogle,
+        dealerLogin,
+        dealerRegister,
+        signOut,
+        refreshUser,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
 };

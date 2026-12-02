@@ -1,28 +1,7 @@
-import { authService } from './auth.service';
+import { authService } from "./auth.service";
+import type { ApiResponse, NotificationItem } from "../types";
 
-export interface Notification {
-  id: string;
-  userId: string;
-  title: string;
-  message: string;
-  type: string;
-  isRead: boolean;
-  metadata?: any;
-  createdAt: string;
-}
-
-export interface ApiResponse<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
-  message?: string;
-  pagination?: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
-}
+export type { NotificationItem as Notification, ApiResponse };
 
 const makeRequest = async (
   endpoint: string,
@@ -31,80 +10,85 @@ const makeRequest = async (
   return authService.makeAuthenticatedRequest(endpoint, options);
 };
 
+const changeListeners = new Set<() => void>();
+
 export const notificationService = {
-  /**
-   * Get all notifications for current user
-   */
-  getNotifications: async (page: number = 1, limit: number = 20): Promise<ApiResponse<Notification[]>> => {
+  subscribeToChanges(listener: () => void) {
+    changeListeners.add(listener);
+    return () => { changeListeners.delete(listener); };
+  },
+  getNotifications: async (
+    page = 1,
+    limit = 30
+  ): Promise<ApiResponse<NotificationItem[]>> => {
     try {
       const response = await makeRequest(`/api/notifications?page=${page}&limit=${limit}`);
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error fetching notifications:', error);
-      return { success: false, error: 'Failed to fetch notifications' };
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to fetch notifications",
+      };
     }
   },
 
-  /**
-   * Get unread notification count
-   */
   getUnreadCount: async (): Promise<ApiResponse<{ count: number }>> => {
     try {
-      const response = await makeRequest('/api/notifications/unread-count');
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error fetching unread count:', error);
-      return { success: false, error: 'Failed to fetch unread count' };
+      const response = await makeRequest("/api/notifications/unread-count");
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to fetch unread count",
+      };
     }
   },
 
-  /**
-   * Mark a notification as read
-   */
   markAsRead: async (id: string): Promise<ApiResponse<void>> => {
     try {
       const response = await makeRequest(`/api/notifications/${id}/read`, {
-        method: 'PUT',
+        method: "PUT",
       });
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error marking notification as read:', error);
-      return { success: false, error: 'Failed to mark notification as read' };
+      const result: ApiResponse<void> = await response.json();
+      if (response.ok && result.success) changeListeners.forEach((listener) => listener());
+      return result;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to mark notification as read",
+      };
     }
   },
 
-  /**
-   * Mark all notifications as read
-   */
   markAllAsRead: async (): Promise<ApiResponse<void>> => {
     try {
-      const response = await makeRequest('/api/notifications/read-all', {
-        method: 'PUT',
+      const response = await makeRequest("/api/notifications/read-all", {
+        method: "PUT",
       });
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error marking all notifications as read:', error);
-      return { success: false, error: 'Failed to mark all notifications as read' };
+      const result: ApiResponse<void> = await response.json();
+      if (response.ok && result.success) changeListeners.forEach((listener) => listener());
+      return result;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to mark all as read",
+      };
     }
   },
 
-  /**
-   * Delete a notification
-   */
   deleteNotification: async (id: string): Promise<ApiResponse<void>> => {
     try {
       const response = await makeRequest(`/api/notifications/${id}`, {
-        method: 'DELETE',
+        method: "DELETE",
       });
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error deleting notification:', error);
-      return { success: false, error: 'Failed to delete notification' };
+      const result: ApiResponse<void> = await response.json();
+      if (response.ok && result.success) changeListeners.forEach((listener) => listener());
+      return result;
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to delete notification",
+      };
     }
   },
 };

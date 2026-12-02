@@ -1,0 +1,293 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
+import { useAuth } from "@/contexts/AuthContext";
+import { auctionService } from "@/services/auction.service";
+import { Button } from "@/components/ui/Button";
+import { Badge } from "@/components/ui/Badge";
+import { useToast } from "@/components/ui/ToastBanner";
+import {
+  FadeInSlide,
+  PulseBeacon,
+  ScalePressable,
+} from "@/components/motion/MotionPrimitives";
+import { formatCountdown, formatINR, triggerHaptic } from "@/utils/formatters";
+
+interface LiveAuctionState {
+  isRunning: boolean;
+  itemName?: string;
+  currentBid: number;
+  currentBidder?: string;
+  timeLeft: number;
+  serverConnected: boolean;
+  connectedClients: number;
+}
+
+export default function LiveAuctionScreen() {
+  const { user, isAuthenticated } = useAuth();
+  const { showToast } = useToast();
+
+  const [state, setState] = useState<LiveAuctionState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [bidAmount, setBidAmount] = useState("");
+  const [startingName, setStartingName] = useState("");
+  const [startingPrice, setStartingPrice] = useState("");
+  const [isPlacingBid, setIsPlacingBid] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+
+  const isAdmin = user?.userType === "admin";
+
+  const fetchState = useCallback(async () => {
+    try {
+      const res = await auctionService.getLiveAuctionState();
+      if (res.success && res.data) {
+        const raw = res.data as any;
+        setState({
+          isRunning: Boolean(raw.isRunning),
+          itemName: raw.itemName || "",
+          currentBid: Number(raw.currentBid || 0),
+          currentBidder: raw.currentBidder || raw.highestBidder || "",
+          timeLeft: Number(raw.timeLeft ?? raw.timeRemaining ?? 0),
+          serverConnected: Boolean(raw.serverConnected),
+          connectedClients: Number(raw.connectedClients ?? 0),
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchState();
+    const interval = setInterval(() => {
+      void fetchState();
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [fetchState]);
+
+  const submitLiveBid = async (amount: number) => {
+    if (!isAuthenticated) {
+      showToast("Sign in required", "Please sign in to place a live bid.", "warning");
+      return;
+    }
+    if (!state?.serverConnected || !state.isRunning) {
+      showToast("No active auction", "Wait for the next spotlight auction.", "warning");
+      return;
+    }
+    const minBid = (state.currentBid || 0) + 1000;
+    if (!Number.isFinite(amount) || amount < minBid) {
+      showToast("Bid too low", `Minimum bid is ${formatINR(minBid)}.`, "warning");
+      return;
+    }
+
+    try {
+      setIsPlacingBid(true);
+      const res = await auctionService.placeLiveBid(amount);
+      if (res.success) {
+        triggerHaptic("success");
+        setBidAmount("");
+        showToast("Live bid accepted!", formatINR(amount), "success");
+        void fetchState();
+      } else {
+        showToast("Bid rejected", res.error || "Unable to place bid.", "error");
+      }
+    } finally {
+      setIsPlacingBid(false);
+    }
+  };
+
+  const handleStartAuction = async () => {
+    if (!startingName.trim()) {
+      showToast("Missing item", "Enter vehicle or lot name.", "warning");
+      return;
+    }
+    const price = parseInt(startingPrice, 10) || 100000;
+    try {
+      setIsStarting(true);
+      const res = await auctionService.startLiveAuction(startingName.trim(), price);
+      if (res.success) {
+        setStartingName("");
+        setStartingPrice("");
+        showToast("Spotlight started", `${startingName.trim()} is now live!`, "success");
+        void fetchState();
+      } else {
+        showToast("Could not start", res.error || "Failed to start spotlight.", "error");
+      }
+    } finally {
+      setIsStarting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <SafeAreaView className="flex-1 bg-slate-950 items-center justify-center">
+        <ActivityIndicator size="large" color="#60A5FA" />
+        <Text className="mt-3 text-slate-300 font-semibold">
+          Connecting to spotlight floor…
+        </Text>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView className="flex-1 bg-slate-950" edges={["bottom"]}>
+      <ScrollView
+        contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
+        showsVerticalScrollIndicator={false}
+      >
+        <FadeInSlide index={0} className="flex-row items-center justify-between mb-5">
+          <View>
+            <Text className="text-[11px] font-extrabold text-blue-400 tracking-widest uppercase">
+              GO AUCTION ENGINE
+            </Text>
+            <Text className="text-2xl font-black text-white mt-0.5">
+              60s Spotlight Floor
+            </Text>
+          </View>
+          <View className="items-end">
+            <View className="flex-row items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-full">
+              <PulseBeacon color={state?.serverConnected ? "#34D399" : "#EF4444"} size={6} />
+              <Text className="text-xs font-bold text-slate-200">
+                {state?.serverConnected ? "Online" : "Offline"}
+              </Text>
+            </View>
+            <Text className="text-[10px] text-slate-400 mt-1">
+              {state?.connectedClients ?? 0} active watchers
+            </Text>
+          </View>
+        </FadeInSlide>
+
+        {/* Spotlight Card */}
+        <FadeInSlide index={1}>
+          <LinearGradient
+            colors={["#1E293B", "#0F172A"]}
+            className="rounded-3xl p-6 border border-slate-800 mb-4"
+          >
+            {state?.isRunning ? (
+              <>
+                <View className="flex-row items-center justify-between mb-4">
+                  <Badge label="LIVE SPOTLIGHT" live tone="danger" />
+                  <Text className="text-3xl font-mono font-black text-rose-400">
+                    {formatCountdown(state.timeLeft)}
+                  </Text>
+                </View>
+
+                <Text className="text-2xl font-black text-white">
+                  {state.itemName || "Spotlight Vehicle"}
+                </Text>
+                <Text className="text-xs text-slate-400 mt-1">
+                  Leading bidder: {state.currentBidder || "No bids yet"}
+                </Text>
+
+                <View className="mt-5 pt-4 border-t border-slate-800">
+                  <Text className="text-[10px] font-bold text-slate-400 tracking-widest uppercase">
+                    CURRENT BID
+                  </Text>
+                  <Text className="text-4xl font-black text-emerald-400 mt-1">
+                    {formatINR(state.currentBid)}
+                  </Text>
+                </View>
+              </>
+            ) : (
+              <View className="py-6 items-center">
+                <Badge
+                  label={state?.serverConnected ? "STANDBY" : "OFFLINE"}
+                  tone={state?.serverConnected ? "info" : "danger"}
+                />
+                <Text className="text-lg font-extrabold text-white mt-3">
+                  No spotlight auction running
+                </Text>
+                <Text className="text-xs text-slate-400 mt-1 text-center leading-5">
+                  When an admin launches a 60-second spotlight lot, bids stream here live.
+                </Text>
+              </View>
+            )}
+          </LinearGradient>
+        </FadeInSlide>
+
+        {/* Bid Console */}
+        <FadeInSlide index={2}>
+          <View className="bg-slate-900 border border-slate-800 rounded-3xl p-5 mb-4">
+            <Text className="text-sm font-extrabold text-white mb-3">Quick Bid</Text>
+            <View className="flex-row flex-wrap gap-2 mb-4">
+              {[1000, 5000, 10000].map((inc) => {
+                const target = (state?.currentBid || 0) + inc;
+                return (
+                  <ScalePressable
+                    key={inc}
+                    disabled={!state?.serverConnected || !state.isRunning || isPlacingBid}
+                    onPress={() => void submitLiveBid(target)}
+                    className="bg-blue-600/20 border border-blue-500/40 rounded-xl min-h-[44px] justify-center px-3.5 py-2.5"
+                  >
+                    <Text className="text-xs font-extrabold text-blue-300">
+                      +₹{(inc / 1000).toFixed(0)}k ({formatINR(target)})
+                    </Text>
+                  </ScalePressable>
+                );
+              })}
+            </View>
+
+            <View className="flex-row items-center gap-2.5">
+              <TextInput
+                keyboardType="number-pad"
+                value={bidAmount}
+                onChangeText={setBidAmount}
+                placeholder={`Min ${formatINR((state?.currentBid || 0) + 1000)}`}
+                placeholderTextColor="#64748B"
+                accessibilityLabel="Bid amount"
+                className="flex-1 min-w-0 bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3.5 text-white font-bold"
+              />
+              <Button
+                title="Bid"
+                variant="primary"
+                loading={isPlacingBid}
+                disabled={!state?.serverConnected || !state?.isRunning}
+                onPress={() => void submitLiveBid(parseInt(bidAmount, 10))}
+              />
+            </View>
+          </View>
+        </FadeInSlide>
+
+        {/* Admin Start Controls */}
+        {isAdmin ? (
+          <FadeInSlide index={3}>
+            <View className="bg-slate-900 border border-slate-800 rounded-3xl p-5">
+              <Text className="text-sm font-extrabold text-white mb-3">
+                Admin: Launch 60s Spotlight
+              </Text>
+              <TextInput
+                placeholder="Vehicle title (e.g. 2023 BMW M340i)"
+                placeholderTextColor="#64748B"
+                value={startingName}
+                onChangeText={setStartingName}
+                className="bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-white mb-3"
+              />
+              <TextInput
+                placeholder="Starting price (₹)"
+                placeholderTextColor="#64748B"
+                keyboardType="number-pad"
+                value={startingPrice}
+                onChangeText={setStartingPrice}
+                className="bg-slate-950 border border-slate-800 rounded-2xl px-4 py-3 text-white mb-4"
+              />
+              <Button
+                title="Start Spotlight Auction"
+                variant="primary"
+                loading={isStarting}
+                disabled={!state?.serverConnected}
+                onPress={handleStartAuction}
+              />
+            </View>
+          </FadeInSlide>
+        ) : null}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}

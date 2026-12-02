@@ -13,7 +13,6 @@ import {
   Dimensions,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useRoute, useNavigation } from "@react-navigation/native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { auctionService, Auction, Bid } from "../../services/auction.service";
 import { useAuctionSocket } from "../../hooks/useAuctionSocket";
@@ -21,8 +20,6 @@ import { useAuctionSocket } from "../../hooks/useAuctionSocket";
 const WINDOW_WIDTH = Dimensions.get("window").width;
 
 const AuctionRoom = () => {
-  const route = useRoute();
-  const navigation = useNavigation();
   const { id } = useLocalSearchParams() as { id?: string };
 
   const [auction, setAuction] = useState<Auction | null>(null);
@@ -97,7 +94,7 @@ const AuctionRoom = () => {
         Alert.alert(
           "Auction Not Found",
           response.error || "The requested auction could not be found.",
-          [{ text: "OK", onPress: () => router.push("/(drawer)/Auctions") }],
+          [{ text: "OK", onPress: () => router.push("/(drawer)/(tabs)/Auction") }],
         );
       }
     } catch (err) {
@@ -208,7 +205,7 @@ const AuctionRoom = () => {
     return Math.min(Math.max(pct, 0), 100);
   }, [auction]);
 
-  if (loading) {
+  if (id && loading) {
     return (
       <SafeAreaView className="flex-1 justify-center items-center bg-gray-50">
         <ActivityIndicator size="large" />
@@ -217,22 +214,27 @@ const AuctionRoom = () => {
     );
   }
 
-  if (!auction) {
+  if (!id || !auction) {
     return (
       <SafeAreaView className="flex-1 justify-center items-center bg-gray-50">
         <Text className="text-lg font-bold">Auction Not Found</Text>
         <Text className="mt-2 text-gray-500">
-          The requested auction could not be found.
+          {id ? "The requested auction could not be found." : "Choose an auction to open its bidding room."}
         </Text>
         <TouchableOpacity
-          className="mt-4 bg-blue-600 px-4 py-2 rounded"
-          onPress={() => router.push("/(drawer)/Auctions")}
+          accessibilityRole="button"
+          className="mt-4 bg-blue-600 min-h-[44px] justify-center px-4 py-2 rounded"
+          onPress={() => router.replace("/(drawer)/(tabs)/Auction")}
         >
           <Text className="text-white font-semibold">Back to Auctions</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
   }
+
+  const vehicleId = auction.vehicle?.id;
+  const sellerName = auction.vehicle?.dealer?.dealershipName || auction.vehicle?.dealershipName;
+  const sellerRating = auction.vehicle?.dealer?.rating ?? auction.vehicle?.dealerRating;
 
   return (
     <SafeAreaView className="flex-1 bg-gray-50">
@@ -249,12 +251,6 @@ const AuctionRoom = () => {
             {auction.vehicle?.title || "Auction"}
           </Text>
           <View className="flex-row items-center gap-2">
-            <TouchableOpacity
-              onPress={() => router.push("/(drawer)/CreateAuction")}
-              className="bg-green-600 px-2 py-1 rounded"
-            >
-              <Text className="text-white text-xs font-semibold">+ New</Text>
-            </TouchableOpacity>
             <View className="bg-red-500 px-2 py-1 rounded">
               <Text className="text-white font-bold">
                 {auction.status?.toUpperCase()}
@@ -589,37 +585,19 @@ const AuctionRoom = () => {
 
         <View className="bg-white rounded-md mt-4 p-4">
           <Text className="font-extrabold">Seller Information</Text>
-          <View className="flex-row items-center mt-3">
-            <View className="w-12 h-12 rounded-full bg-blue-600 items-center justify-center">
-              <Text className="text-white">DS</Text>
-            </View>
-            <View className="ml-3">
-              <Text className="font-bold">Dealer Sales</Text>
-              <Text className="text-gray-500">Verified Dealer</Text>
-            </View>
-          </View>
-
-          <View className="mt-3">
-            <View className="flex-row justify-between py-2 border-b border-gray-100">
-              <Text>Rating:</Text>
-              <Text>★★★★★ (4.8)</Text>
-            </View>
-            <View className="flex-row justify-between py-2 border-b border-gray-100">
-              <Text>Total Sales:</Text>
-              <Text>120+</Text>
-            </View>
-            <View className="flex-row justify-between py-2 border-b border-gray-100">
-              <Text>Member Since:</Text>
-              <Text>2020</Text>
-            </View>
-          </View>
-
-          <TouchableOpacity
-            className="mt-3 border border-gray-200 rounded p-3 items-center"
-            onPress={() => Alert.alert("Contact", "Contact seller pressed")}
-          >
-            <Text className="font-bold">Contact Seller</Text>
-          </TouchableOpacity>
+          <Text className="mt-2 text-gray-700">{sellerName || "Seller details unavailable"}</Text>
+          {typeof sellerRating === "number" && Number.isFinite(sellerRating) ? (
+            <Text className="mt-1 text-gray-600">Rating {sellerRating.toFixed(1)} out of 5</Text>
+          ) : null}
+          {vehicleId ? (
+            <TouchableOpacity
+              accessibilityRole="link"
+              className="mt-3 min-h-[44px] justify-center border border-gray-200 rounded p-3 items-center"
+              onPress={() => router.push({ pathname: "/components/VechicleDetails", params: { id: vehicleId } })}
+            >
+              <Text className="font-bold">View vehicle listing</Text>
+            </TouchableOpacity>
+          ) : null}
         </View>
 
         <View className="bg-white rounded-md mt-4 p-4">

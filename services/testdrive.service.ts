@@ -1,23 +1,7 @@
-import { authService } from './auth.service';
+import { authService } from "./auth.service";
+import type { ApiResponse, TestDrive, TestDriveStatus } from "../types";
 
-export interface TestDrive {
-  id: string;
-  userId: string;
-  vehicleId: string;
-  vehicle?: any;
-  scheduledDate: string;
-  scheduledTime: string;
-  location: string;
-  status: string;
-  createdAt: string;
-}
-
-export interface ApiResponse<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
-  message?: string;
-}
+export type { TestDrive, ApiResponse };
 
 const makeRequest = async (
   endpoint: string,
@@ -28,38 +12,95 @@ const makeRequest = async (
 
 export const testDriveService = {
   /**
-   * Get user's test drives
+   * Get current user's scheduled test drives (GET /api/test-drives/user)
    */
   getMyTestDrives: async (): Promise<ApiResponse<TestDrive[]>> => {
     try {
-      const response = await makeRequest('/api/test-drives');
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error fetching test drives:', error);
-      return { success: false, error: 'Failed to fetch test drives' };
+      const response = await makeRequest("/api/test-drives/user");
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to fetch test drives",
+      };
     }
   },
 
   /**
-   * Book a test drive
+   * Get dealer's test drive requests (GET /api/test-drives/dealer)
+   */
+  getDealerTestDrives: async (): Promise<ApiResponse<TestDrive[]>> => {
+    try {
+      const response = await makeRequest("/api/test-drives/dealer");
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to fetch dealer test drives",
+      };
+    }
+  },
+
+  /**
+   * Get available time slots for a dealer on a YYYY-MM-DD date
+   */
+  getAvailableSlots: async (
+    dealerId: string,
+    date: string
+  ): Promise<ApiResponse<string[]>> => {
+    try {
+      const response = await makeRequest(`/api/test-drives/slots/${dealerId}/${date}`);
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to fetch available slots",
+      };
+    }
+  },
+
+  /**
+   * Book a test drive (POST /api/test-drives)
    */
   bookTestDrive: async (testDriveData: {
     vehicleId: string;
-    scheduledDate: string;
-    scheduledTime: string;
-    location: string;
+    scheduledDate: string; // YYYY-MM-DD
+    scheduledTime: string; // HH:MM
+    userNotes?: string;
   }): Promise<ApiResponse<TestDrive>> => {
     try {
-      const response = await makeRequest('/api/test-drives', {
-        method: 'POST',
+      const response = await makeRequest("/api/test-drives", {
+        method: "POST",
         body: JSON.stringify(testDriveData),
       });
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error booking test drive:', error);
-      return { success: false, error: 'Failed to book test drive' };
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to book test drive",
+      };
+    }
+  },
+
+  /**
+   * Update test drive status (PUT /api/test-drives/:id/status)
+   */
+  updateStatus: async (
+    id: string,
+    status: TestDriveStatus,
+    dealerNotes?: string
+  ): Promise<ApiResponse<TestDrive>> => {
+    try {
+      const response = await makeRequest(`/api/test-drives/${id}/status`, {
+        method: "PUT",
+        body: JSON.stringify({ status, dealerNotes }),
+      });
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to update test drive status",
+      };
     }
   },
 };

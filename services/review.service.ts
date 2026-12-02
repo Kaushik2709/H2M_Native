@@ -1,84 +1,8 @@
-import { authService } from './auth.service';
+import { API_BASE } from "../config/api";
+import { authService } from "./auth.service";
+import type { ApiResponse, ExpertReview, VehicleReview } from "../types";
 
-export interface Review {
-  id: string;
-  vehicleId: string;
-  userId: string;
-  user?: {
-    firstName: string;
-    lastName: string;
-    avatar?: string;
-  };
-  rating: number;
-  title?: string;
-  content: string;
-  pros?: string[];
-  cons?: string[];
-  isExpertReview: boolean;
-  helpfulCount: number;
-  createdAt: string;
-}
-
-type BackendVehicleReviewsResponse = {
-  items?: any[];
-  total?: number;
-  page?: number;
-  limit?: number;
-  totalPages?: number;
-};
-
-const normalizeReview = (raw: any): Review => {
-  const ratingNumber = Number(
-    raw?.rating ?? raw?.overallRating ?? raw?.overall_rating ?? 0
-  );
-
-  return {
-    id: String(raw?.id ?? ''),
-    vehicleId: String(raw?.vehicleId ?? raw?.vehicle_id ?? ''),
-    userId: String(raw?.userId ?? raw?.user_id ?? ''),
-    user: raw?.user
-      ? {
-          firstName: String(raw.user.firstName ?? raw.user.first_name ?? ''),
-          lastName: String(raw.user.lastName ?? raw.user.last_name ?? ''),
-          avatar: (raw.user.avatar ?? raw.user.avatarUrl ?? raw.user.avatar_url) as
-            | string
-            | undefined,
-        }
-      : undefined,
-    rating: Number.isFinite(ratingNumber)
-      ? Math.max(0, Math.min(5, Math.round(ratingNumber)))
-      : 0,
-    title: (raw?.title as string | undefined) ?? undefined,
-    content: String(raw?.content ?? raw?.reviewText ?? raw?.review_text ?? ''),
-    pros: (raw?.pros as string[] | undefined) ?? undefined,
-    cons: (raw?.cons as string[] | undefined) ?? undefined,
-    isExpertReview: Boolean(raw?.isExpertReview ?? raw?.reviewType === 'expert'),
-    helpfulCount: Number(raw?.helpfulCount ?? raw?.helpful_count ?? 0) || 0,
-    createdAt: String(raw?.createdAt ?? raw?.created_at ?? new Date().toISOString()),
-  };
-};
-
-const normalizeReviewsPayload = (payload: unknown): Review[] => {
-  if (Array.isArray(payload)) {
-    return payload.map(normalizeReview);
-  }
-
-  if (payload && typeof payload === 'object') {
-    const maybe = payload as BackendVehicleReviewsResponse;
-    if (Array.isArray(maybe.items)) {
-      return maybe.items.map(normalizeReview);
-    }
-  }
-
-  return [];
-};
-
-export interface ApiResponse<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
-  message?: string;
-}
+export type { VehicleReview as Review, ExpertReview, ApiResponse };
 
 const makeRequest = async (
   endpoint: string,
@@ -87,76 +11,160 @@ const makeRequest = async (
   return authService.makeAuthenticatedRequest(endpoint, options);
 };
 
+const normalizeReview = (raw: any): VehicleReview => {
+  const ratingNumber = Number(
+    raw?.overallRating ?? raw?.overall_rating ?? raw?.rating ?? 0
+  );
+
+  return {
+    id: String(raw?.id ?? ""),
+    vehicleId: String(raw?.vehicleId ?? raw?.vehicle_id ?? ""),
+    userId: String(raw?.userId ?? raw?.user_id ?? ""),
+    user: raw?.user
+      ? {
+          firstName: String(raw.user.firstName ?? raw.user.first_name ?? ""),
+          lastName: String(raw.user.lastName ?? raw.user.last_name ?? ""),
+          avatarUrl: (raw.user.avatarUrl ?? raw.user.avatar ?? raw.user.avatar_url) as
+            | string
+            | undefined,
+        }
+      : null,
+    overallRating: Number.isFinite(ratingNumber)
+      ? Math.max(0, Math.min(5, Math.round(ratingNumber)))
+      : 0,
+    performanceRating: raw?.performanceRating ?? raw?.performance_rating ?? null,
+    comfortRating: raw?.comfortRating ?? raw?.comfort_rating ?? null,
+    fuelEfficiencyRating: raw?.fuelEfficiencyRating ?? raw?.fuel_efficiency ?? null,
+    valueForMoneyRating: raw?.valueForMoneyRating ?? raw?.value_for_money ?? null,
+    maintenanceRating: raw?.maintenanceRating ?? raw?.maintenance_rating ?? null,
+    title: (raw?.title as string | undefined) ?? null,
+    reviewText: String(raw?.reviewText ?? raw?.review_text ?? raw?.content ?? ""),
+    pros: Array.isArray(raw?.pros) ? raw.pros : undefined,
+    cons: Array.isArray(raw?.cons) ? raw.cons : undefined,
+    isVerifiedPurchase: Boolean(raw?.isVerifiedPurchase ?? raw?.is_verified_purchase),
+    helpfulCount: Number(raw?.helpfulCount ?? raw?.helpful_count ?? 0) || 0,
+    createdAt: String(raw?.createdAt ?? raw?.created_at ?? new Date().toISOString()),
+  };
+};
+
+const normalizeExpertReview = (raw: any): ExpertReview | null => {
+  if (!raw || typeof raw !== "object") return null;
+  return {
+    id: String(raw.id ?? ""),
+    vehicleId: String(raw.vehicleId ?? raw.vehicle_id ?? ""),
+    overallRating: Number(raw.overallRating ?? raw.overall_rating ?? 0),
+    designRating: raw.designRating ?? raw.design_rating ?? null,
+    performanceRating: raw.performanceRating ?? raw.performance_rating ?? null,
+    comfortRating: raw.comfortRating ?? raw.comfort_rating ?? null,
+    featuresRating: raw.featuresRating ?? raw.features_rating ?? null,
+    safetyRating: raw.safetyRating ?? raw.safety_rating ?? null,
+    valueRating: raw.valueRating ?? raw.value_rating ?? null,
+    title: String(raw.title ?? "Expert Review"),
+    summary: String(raw.summary ?? ""),
+    fullReview: String(raw.fullReview ?? raw.full_review ?? ""),
+    pros: Array.isArray(raw.pros) ? raw.pros : undefined,
+    cons: Array.isArray(raw.cons) ? raw.cons : undefined,
+    verdict: raw.verdict ?? null,
+    idealBuyer: raw.idealBuyer ?? raw.ideal_buyer ?? null,
+    reviewer: raw.reviewer ?? null,
+  };
+};
+
 export const reviewService = {
   /**
-   * Get reviews for a vehicle
+   * Get customer reviews for a vehicle (GET /api/reviews/vehicles/:vehicleId)
    */
-  getVehicleReviews: async (vehicleId: string): Promise<ApiResponse<Review[]>> => {
+  getVehicleReviews: async (
+    vehicleId: string,
+    page = 1,
+    limit = 20
+  ): Promise<ApiResponse<VehicleReview[]>> => {
     try {
-      const response = await makeRequest(`/api/reviews/vehicles/${vehicleId}`);
+      const response = await fetch(
+        `${API_BASE}/api/reviews/vehicles/${vehicleId}?page=${page}&limit=${limit}`
+      );
       const data = await response.json();
-
+      const rawItems = Array.isArray(data?.data)
+        ? data.data
+        : Array.isArray(data?.data?.items)
+          ? data.data.items
+          : [];
       return {
         ...data,
-        data: normalizeReviewsPayload(data?.data),
-      } as ApiResponse<Review[]>;
-    } catch (error) {
-      console.error('Error fetching vehicle reviews:', error);
-      return { success: false, error: 'Failed to fetch vehicle reviews' };
+        data: rawItems.map(normalizeReview),
+      };
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to fetch vehicle reviews",
+      };
     }
   },
 
   /**
-   * Get expert review for a vehicle
+   * Get expert review for a vehicle (GET /api/reviews/expert/:vehicleId)
    */
-  getExpertReview: async (vehicleId: string): Promise<ApiResponse<Review>> => {
+  getExpertReview: async (vehicleId: string): Promise<ApiResponse<ExpertReview | null>> => {
     try {
-      const response = await makeRequest(`/api/reviews/expert/${vehicleId}`);
+      const response = await fetch(`${API_BASE}/api/reviews/expert/${vehicleId}`);
       const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error fetching expert review:', error);
-      return { success: false, error: 'Failed to fetch expert review' };
+      if (!response.ok || !data?.success) {
+        return { success: false, error: data?.error || "No expert review available" };
+      }
+      return {
+        ...data,
+        data: normalizeExpertReview(data.data),
+      };
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to fetch expert review",
+      };
     }
   },
 
   /**
-   * Create a customer review
+   * Create a customer review (POST /api/reviews/vehicles)
    */
   createReview: async (reviewData: {
     vehicleId: string;
-    rating: number;
+    overallRating: number;
+    reviewText: string;
     title?: string;
-    content: string;
     pros?: string[];
     cons?: string[];
-  }): Promise<ApiResponse<Review>> => {
+    performanceRating?: number;
+    comfortRating?: number;
+    valueForMoneyRating?: number;
+  }): Promise<ApiResponse<{ id: string; vehicleId: string; message?: string }>> => {
     try {
-      const response = await makeRequest('/api/reviews/vehicles', {
-        method: 'POST',
+      const response = await makeRequest("/api/reviews/vehicles", {
+        method: "POST",
         body: JSON.stringify(reviewData),
       });
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error creating review:', error);
-      return { success: false, error: 'Failed to create review' };
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to create review",
+      };
     }
   },
 
   /**
-   * Mark review as helpful
+   * Mark review as helpful (POST /api/reviews/:reviewId/helpful)
    */
   markAsHelpful: async (reviewId: string): Promise<ApiResponse<void>> => {
     try {
-      const response = await makeRequest(`/api/reviews/${reviewId}/helpful`, {
-        method: 'POST',
+      const response = await fetch(`${API_BASE}/api/reviews/${reviewId}/helpful`, {
+        method: "POST",
       });
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error marking review as helpful:', error);
-      return { success: false, error: 'Failed to mark review as helpful' };
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to mark review as helpful",
+      };
     }
   },
 };

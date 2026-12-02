@@ -1,29 +1,8 @@
-import { API_BASE } from '../config/api';
-import { authService } from './auth.service';
+import { API_BASE } from "../config/api";
+import { authService } from "./auth.service";
+import type { ApiResponse, VehicleSpec } from "../types";
 
-export interface VehicleSpec {
-  id: string;
-  specKey: string;
-  brand: string;
-  model: string;
-  variant?: string;
-  year: number;
-  vehicleType: string;
-  displayName: string;
-  engine?: any;
-  fuel?: any;
-  transmission?: any;
-  dimensions?: any;
-  features?: Record<string, string[]>;
-  colors?: Array<{ name: string; hexCode?: string }>;
-  variants?: Array<{ name: string; price?: number }>;
-}
-
-export interface ApiResponse<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
-}
+export type { VehicleSpec, ApiResponse };
 
 const makeRequest = async (
   endpoint: string,
@@ -33,57 +12,94 @@ const makeRequest = async (
 };
 
 export const vehicleSpecsService = {
-  /**
-   * Search for vehicle specifications (autocomplete)
-   */
-  searchSpecs: async (query: string, limit: number = 10): Promise<ApiResponse<VehicleSpec[]>> => {
+  searchSpecs: async (
+    query: string,
+    limit = 10
+  ): Promise<ApiResponse<VehicleSpec[]>> => {
     try {
-      const response = await makeRequest(`/api/vehicle-specs/search?q=${encodeURIComponent(query)}&limit=${limit}`);
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error searching specs:', error);
-      return { success: false, error: 'Failed to search specifications' };
+      const response = await fetch(
+        `${API_BASE}/api/vehicle-specs/search?q=${encodeURIComponent(query)}&limit=${limit}`
+      );
+      return await response.json();
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to search specifications",
+      };
     }
   },
 
-  /**
-   * Get popular brands
-   */
   getBrands: async (vehicleType?: string): Promise<ApiResponse<string[]>> => {
     try {
-      const url = vehicleType 
-        ? `/api/vehicle-specs/brands?vehicleType=${vehicleType}`
-        : '/api/vehicle-specs/brands';
-      const response = await makeRequest(url);
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error fetching brands:', error);
-      return { success: false, error: 'Failed to fetch brands' };
+      const url = vehicleType
+        ? `${API_BASE}/api/vehicle-specs/brands?vehicleType=${encodeURIComponent(vehicleType)}`
+        : `${API_BASE}/api/vehicle-specs/brands`;
+      const response = await fetch(url);
+      return await response.json();
+    } catch (error: any) {
+      return { success: false, error: error?.message || "Failed to fetch brands" };
     }
   },
 
-  /**
-   * Get models for a brand
-   */
-  getModels: async (brand: string, vehicleType?: string): Promise<ApiResponse<string[]>> => {
+  getModels: async (
+    brand: string,
+    vehicleType?: string
+  ): Promise<ApiResponse<string[]>> => {
     try {
       const params = new URLSearchParams({ brand });
-      if (vehicleType) params.append('vehicleType', vehicleType);
-      
-      const response = await makeRequest(`/api/vehicle-specs/models?${params.toString()}`);
-      const data = await response.json();
-      return data;
-    } catch (error) {
-      console.error('Error fetching models:', error);
-      return { success: false, error: 'Failed to fetch models' };
+      if (vehicleType) params.append("vehicleType", vehicleType);
+      const response = await fetch(`${API_BASE}/api/vehicle-specs/models?${params.toString()}`);
+      return await response.json();
+    } catch (error: any) {
+      return { success: false, error: error?.message || "Failed to fetch models" };
     }
   },
 
-  /**
-   * Recognize vehicle and fetch AI-generated specifications
-   */
+  getFuelTypes: async (): Promise<
+    ApiResponse<Array<{ value: string; label: string }>>
+  > => {
+    try {
+      const response = await fetch(`${API_BASE}/api/vehicle-specs/fuel-types`);
+      return await response.json();
+    } catch (error: any) {
+      return { success: false, error: error?.message || "Failed to fetch fuel types" };
+    }
+  },
+
+  getTransmissions: async (): Promise<
+    ApiResponse<Array<{ value: string; label: string }>>
+  > => {
+    try {
+      const response = await fetch(`${API_BASE}/api/vehicle-specs/transmissions`);
+      return await response.json();
+    } catch (error: any) {
+      return { success: false, error: error?.message || "Failed to fetch transmissions" };
+    }
+  },
+
+  getBodyTypes: async (
+    vehicleType?: "car" | "bike"
+  ): Promise<ApiResponse<Array<{ value: string; label: string }>>> => {
+    try {
+      const url = vehicleType
+        ? `${API_BASE}/api/vehicle-specs/body-types?vehicleType=${vehicleType}`
+        : `${API_BASE}/api/vehicle-specs/body-types`;
+      const response = await fetch(url);
+      return await response.json();
+    } catch (error: any) {
+      return { success: false, error: error?.message || "Failed to fetch body types" };
+    }
+  },
+
+  getSpecificationById: async (id: string): Promise<ApiResponse<VehicleSpec>> => {
+    try {
+      const response = await fetch(`${API_BASE}/api/vehicle-specs/${id}`);
+      return await response.json();
+    } catch (error: any) {
+      return { success: false, error: error?.message || "Failed to fetch specification" };
+    }
+  },
+
   recognizeVehicle: async (vehicleData: {
     brand: string;
     model: string;
@@ -94,27 +110,31 @@ export const vehicleSpecsService = {
     transmission?: string;
   }): Promise<ApiResponse<{ isNewVehicle: boolean; specification: VehicleSpec }>> => {
     try {
-      const response = await makeRequest('/api/vehicle-specs/recognize', {
-        method: 'POST',
+      const response = await makeRequest("/api/vehicle-specs/recognize", {
+        method: "POST",
         body: JSON.stringify(vehicleData),
       });
 
-      // Check for authentication errors
-      if (response.status === 401) {
-        return { success: false, error: 'Authentication required. Please log in to use AI features.' };
+      if (response.status === 401 || response.status === 403) {
+        return {
+          success: false,
+          error: "Session expired or sign-in required. Please log in again to use AI features.",
+        };
       }
 
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        const errorData = await response.json().catch(() => ({ error: 'Failed to recognize vehicle' }));
-        return { success: false, error: errorData.error || 'Failed to recognize vehicle' };
+        return {
+          success: false,
+          error: data?.error || "Failed to recognize vehicle",
+        };
       }
-
-      const data = await response.json();
       return data;
-    } catch (error) {
-      console.error('Error recognizing vehicle:', error);
-      return { success: false, error: 'Failed to recognize vehicle' };
+    } catch (error: any) {
+      return {
+        success: false,
+        error: error?.message || "Failed to recognize vehicle",
+      };
     }
   },
 };
-

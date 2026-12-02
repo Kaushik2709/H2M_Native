@@ -8,6 +8,7 @@
       ]
     }
   },
+  "exclude": ["app-example", "node_modules"],
   "include": [
     "**/*.ts",
     "**/*.tsx",
