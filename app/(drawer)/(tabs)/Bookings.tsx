@@ -68,12 +68,14 @@ export default function BookingsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [actionLoading, setActionLoading] = useState(false);
   const [salePrice, setSalePrice] = useState("");
+  const [cancelReason, setCancelReason] = useState("");
   const [confirmAction, setConfirmAction] = useState<{
     title: string;
     description: string;
     confirmLabel: string;
-    run: (amount: number) => Promise<void>;
+    run: (amount: number, reason: string) => Promise<void>;
     asksSalePrice?: boolean;
+    asksCancelReason?: boolean;
   } | null>(null);
 
   const loadAll = useCallback(async () => {
@@ -527,6 +529,23 @@ export default function BookingsScreen() {
                       )} />
                     </View>
                   ) : null}
+                  {incoming && (off.status === "approved" || off.status === "payment_pending") ? (
+                    <Button size="sm" title="Cancel approval" variant="secondary" onPress={() => {
+                      setCancelReason("");
+                      setConfirmAction({
+                        title: "Cancel this approval?",
+                        description: "The buyer will be notified. Any deposit tied to this approval will be refunded.",
+                        confirmLabel: "Cancel approval",
+                        asksCancelReason: true,
+                        run: async (_amount, reason) => {
+                          const result = await purchaseRequestService.cancelRequest(off.id, reason);
+                          if (!result.success) showToast("Could not cancel approval", result.error, "error");
+                          else showToast("Approval cancelled", undefined, "success");
+                          await loadAll();
+                        },
+                      });
+                    }} />
+                  ) : null}
                   {!incoming && (off.status === "pending" || off.status === "approved" || off.status === "payment_pending") ? (
                     <View className="mt-3">
                       <Button
@@ -570,13 +589,13 @@ export default function BookingsScreen() {
           description={confirmAction.description}
           confirmLabel={confirmAction.confirmLabel}
           loading={actionLoading}
-          confirmDisabled={confirmAction.asksSalePrice && !(Number(salePrice) > 0 && Number.isFinite(Number(salePrice)))}
+          confirmDisabled={(confirmAction.asksSalePrice && !(Number(salePrice) > 0 && Number.isFinite(Number(salePrice)))) || (confirmAction.asksCancelReason && cancelReason.trim().length < 5)}
           onCancel={() => setConfirmAction(null)}
           onConfirm={() => {
             void (async () => {
               try {
                 setActionLoading(true);
-                await confirmAction.run(Number(salePrice));
+                await confirmAction.run(Number(salePrice), cancelReason.trim());
               } finally {
                 setActionLoading(false);
                 setConfirmAction(null);
@@ -584,6 +603,9 @@ export default function BookingsScreen() {
             })();
           }}
         >
+          {confirmAction.asksCancelReason ? (
+            <TextInput accessibilityLabel="Reason for cancelling approval" placeholder="Tell the buyer why" multiline maxLength={500} value={cancelReason} onChangeText={setCancelReason} className="mt-4 rounded-xl border border-slate-200 p-3 text-slate-950" />
+          ) : null}
           {confirmAction.asksSalePrice ? (
             <TextInput accessibilityLabel="Agreed sale price" placeholder="Agreed sale price (₹)" keyboardType="number-pad" value={salePrice} onChangeText={setSalePrice} className="mt-4 rounded-xl border border-slate-200 p-3 text-slate-950" />
           ) : null}

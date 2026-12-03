@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import { Button } from "@/components/ui/Button";
-import { vehicleService } from "@/services/vehicle.service";
+import { bookingService } from "@/services/booking.service";
+import { useToast } from "@/components/ui/ToastBanner";
+import { vehicleService, type SaleChoice, type SaleHolder } from "@/services/vehicle.service";
 import type { Vehicle } from "@/types";
 
 export function ListingEditor({ vehicle, recordSale, onClose, onSaved }: {
@@ -11,6 +13,8 @@ export function ListingEditor({ vehicle, recordSale, onClose, onSaved }: {
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const { showToast } = useToast();
+  const [holders, setHolders] = useState<SaleHolder[]>([]);
   const [price, setPrice] = useState(String(vehicle.price));
   const [description, setDescription] = useState(vehicle.description || "");
   const [document, setDocument] = useState<ImagePicker.ImagePickerAsset | null>(null);
@@ -19,7 +23,7 @@ export function ListingEditor({ vehicle, recordSale, onClose, onSaved }: {
   const [error, setError] = useState("");
   const editableRegistration = !recordSale && (vehicle.listingStatus === "draft" || vehicle.listingStatus === "rejected");
 
-  const save = async () => {
+  const save = async (choice?: SaleChoice, bookingId?: string) => {
     const value = Number(price.trim());
     if (!Number.isFinite(value) || value <= 0) {
       setError("Enter an amount greater than zero.");
@@ -38,16 +42,27 @@ export function ListingEditor({ vehicle, recordSale, onClose, onSaved }: {
         uploaded = result.data.url;
         setDocumentUrl(uploaded);
       }
-      const result = recordSale ? await vehicleService.markSold(vehicle.id, value) : await vehicleService.updateVehicle(vehicle.id, {
+      if (bookingId) {
+        const booking = await bookingService.convertBooking(bookingId, value);
+        if (!booking.success) { setError(booking.error || "Could not record the booking sale."); return; }
+        await onSaved();
+        onClose();
+        return;
+      }
+      const result = recordSale ? await vehicleService.markSold(vehicle.id, value, choice) : await vehicleService.updateVehicle(vehicle.id, {
         price: value,
         description,
         rcDocumentUrl: editableRegistration ? uploaded : undefined,
       });
       if (!result.success) {
-        setError(result.code === "choose_buyer"
-          ? "This vehicle has active requests. Open Bookings and record the sale against the buyer’s booking."
-          : result.error || "The listing could not be updated.");
+        if (result.code === "choose_buyer" && "holders" in result && Array.isArray(result.holders)) setHolders(result.holders);
+        else setError(result.error || "The listing could not be updated.");
         return;
+      }
+      if (recordSale && result.data && typeof result.data === "object") {
+        const sale = result.data as { feeWaived?: boolean; feeAmount?: number; freeSelloutsRemaining?: number };
+        if (sale.feeWaived) showToast("Sale recorded", `Fee waived${sale.freeSelloutsRemaining == null ? "" : ` · ${sale.freeSelloutsRemaining} free sellouts left`}`, "success");
+        else if (sale.feeAmount) showToast("Sale recorded", `Platform fee recorded: ₹${sale.feeAmount.toLocaleString("en-IN")}`, "success");
       }
       await onSaved();
       onClose();
@@ -83,7 +98,14 @@ export function ListingEditor({ vehicle, recordSale, onClose, onSaved }: {
           )}
           {editableRegistration ? <Button title={document || documentUrl ? "Replace RC photo" : "Add RC photo"} variant="secondary" disabled={busy} onPress={() => void pickRegistration()} /> : null}
           {error ? <Text accessibilityRole="alert" className="text-red-800 bg-red-50 rounded-xl p-3">{error}</Text> : null}
-          <Button title={recordSale ? "Confirm sale" : "Save changes"} loading={busy} onPress={() => void save()} />
+          {holders.length ? <>
+            <Text className="font-bold text-slate-950">Who bought the vehicle?</Text>
+            {holders.map((holder) => <Button key={holder.bookingId || holder.purchaseRequestId} title={holder.buyerName} variant="secondary" disabled={busy} onPress={() => {
+              if (holder.bookingId && holder.kind !== "approved_request") void save(undefined, holder.bookingId);
+              else if (holder.purchaseRequestId) void save({ purchaseRequestId: holder.purchaseRequestId });
+            }} />)}
+            <Button title="Sold to another buyer" variant="secondary" disabled={busy} onPress={() => void save({ soldTo: "other" })} />
+          </> : <Button title={recordSale ? "Confirm sale" : "Save changes"} loading={busy} onPress={() => void save()} />}
           <Pressable accessibilityRole="button" disabled={busy} onPress={onClose} className="self-center p-2"><Text className="text-slate-700 font-bold">Cancel</Text></Pressable>
         </ScrollView>
       </View>

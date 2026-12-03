@@ -1,12 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   useWindowDimensions,
+  Linking,
+  Platform,
+  Share,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import * as Location from "expo-location";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -73,6 +77,7 @@ export default function VechicleDetails() {
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [spec, setSpec] = useState<VehicleSpec | null>(null);
   const [similarOffers, setSimilarOffers] = useState<Vehicle[]>([]);
+  const [locating, setLocating] = useState(false);
   const [reviews, setReviews] = useState<VehicleReview[]>([]);
   const [expertReview, setExpertReview] = useState<ExpertReview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -157,6 +162,54 @@ export default function VechicleDetails() {
     });
     return () => { active = false; };
   }, [id, unavailable]);
+
+  const rankNearbyOffers = async () => {
+    if (!id || locating) return;
+    const request = detailRequest.current;
+    setLocating(true);
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) {
+        showToast("Location was not shared", "You can still browse offers by price.", "info");
+        return;
+      }
+      const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      if (request !== detailRequest.current) return;
+      const result = await vehicleService.getVehicleOffers(id, undefined, coords);
+      if (request !== detailRequest.current) return;
+      if (!result.success || !Array.isArray(result.data)) throw new Error(result.error || "Nearby offers could not be loaded.");
+      setSimilarOffers(result.data.filter((offer) => offer.id !== id).slice(0, 4));
+      if (!result.data.some((offer) => offer.id !== id && typeof offer.distanceKm === "number")) {
+        showToast("No nearby distances available", "The sellers have not shared a precise location.", "info");
+      }
+    } catch (error) {
+      if (request === detailRequest.current) showToast("Could not find nearby offers", error instanceof Error ? error.message : undefined, "warning");
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const shareListing = async (listing: Vehicle) => {
+    const url = `https://hand2mart.me/vehicles/${encodeURIComponent(listing.id)}`;
+    try {
+      if (Platform.OS !== "web") await Share.share({ message: `${listing.title} · ${url}` });
+      else if (navigator.share) await navigator.share({ title: listing.title, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        showToast("Listing link copied", undefined, "success");
+      }
+    } catch (error) {
+      if (!(error instanceof Error && error.name === "AbortError")) showToast("Could not share listing", undefined, "warning");
+    }
+  };
+
+  const openDirections = async (destination: string) => {
+    try {
+      await Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}`);
+    } catch {
+      showToast("Could not open directions", undefined, "warning");
+    }
+  };
 
   const galleryWidth = Math.min(windowWidth, 1080);
 
@@ -837,22 +890,34 @@ export default function VechicleDetails() {
             </View>
           </View>
         </View>
-        <View className="mx-4 mt-4 items-start">
+        <View className="mx-4 mt-4 flex-row flex-wrap gap-2">
+          {(!vehicle.listingStatus || vehicle.listingStatus === "live") ? <Button title="Share listing" variant="secondary" onPress={() => void shareListing(vehicle)} /> : null}
           <Button title="Ask the assistant about this vehicle" variant="secondary" onPress={() => router.push({ pathname: "/(drawer)/(tabs)/Assistant", params: { listingId: vehicle.id } })} />
         </View>
+        {vehicle.dealerId || vehicle.dealer?.id ? <View className="mx-4 mt-3 items-start"><Button title="View dealership" variant="secondary" onPress={() => router.push({ pathname: "/Dealers", params: { dealerId: vehicle.dealerId || vehicle.dealer?.id } })} /></View> : null}
         {similarOffers.length > 0 ? (
           <View className="mx-4 mt-4 bg-white rounded-3xl p-4 border border-slate-200">
             <Text accessibilityRole="header" className="text-lg font-black text-slate-950 mb-2">Compare seller offers</Text>
+            <View className="items-start pb-2"><Button title="Find nearest offers" variant="secondary" size="sm" loading={locating} onPress={() => void rankNearbyOffers()} /></View>
             {similarOffers.map((offer) => (
-              <Pressable key={offer.id} accessibilityRole="button" onPress={() => router.push({
-                pathname: "/components/VechicleDetails", params: { id: offer.id },
-              })} className="flex-row items-center justify-between gap-3 border-t border-slate-100 py-3">
-                <View className="flex-1">
+              <View key={offer.id} className="flex-row items-center justify-between gap-3 border-t border-slate-100 py-3">
+                <Pressable accessibilityRole="button" onPress={() => router.push({
+                  pathname: "/components/VechicleDetails", params: { id: offer.id },
+                })} className="flex-1">
                   <Text className="text-sm font-bold text-slate-950">{offer.title}</Text>
-                  <Text className="text-xs text-slate-600">{offer.dealer?.dealershipName || offer.city}</Text>
+                  <Text className="text-xs text-slate-600">{offer.dealer?.dealershipName || offer.city}{typeof offer.distanceKm === "number" ? ` · ${offer.distanceKm.toFixed(1)} km` : ""}</Text>
+                </Pressable>
+                <View className="items-end gap-1">
+                  <Text className="font-bold text-blue-700">{formatINR(offer.price)}</Text>
+                  {offer.dealer?.address || offer.dealer?.location ? <Button title="Directions" variant="ghost" size="sm" onPress={() => {
+                    const location = offer.dealer?.location;
+                    const place = typeof location === "object" && location && typeof location.latitude === "number" && typeof location.longitude === "number"
+                      ? `${location.latitude},${location.longitude}`
+                      : [offer.dealer?.dealershipName, offer.dealer?.address, offer.city].filter(Boolean).join(", ");
+                    void openDirections(place);
+                  }} /> : null}
                 </View>
-                <Text className="font-bold text-blue-700">{formatINR(offer.price)}</Text>
-              </Pressable>
+              </View>
             ))}
           </View>
         ) : null}

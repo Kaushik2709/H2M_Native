@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { Picker } from "@react-native-picker/picker";
 import { Button } from "@/components/ui/Button";
+import { VehicleLookup } from "@/components/tools/VehicleLookup";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { requestRoute, type RouteRequest } from "@/services/route-request";
 
@@ -10,7 +11,7 @@ export type RouteField = {
   key: string;
   title: string;
   optional?: boolean;
-  type?: "number" | "multiline" | "password";
+  type?: "number" | "multiline" | "password" | "vehicle";
   choices?: readonly string[];
 };
 export type RouteTool = {
@@ -115,7 +116,9 @@ export function RouteTools({ tools }: { tools: readonly RouteTool[] }) {
       {item.fields?.map((field) => (
         <View key={field.key} className="gap-1">
           <Text className="text-sm font-bold text-slate-800">{field.title}{field.optional ? " (optional)" : ""}</Text>
-          {field.choices ? (
+          {field.type === "vehicle" ? (
+            <VehicleLookup key={chosen} disabled={busy} onSelect={(id) => setValues((current) => ({ ...current, [field.key]: id }))} />
+          ) : field.choices ? (
             <View className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <Picker accessibilityLabel={field.title} enabled={!busy} selectedValue={values[field.key] ?? ""} onValueChange={(value) => setValues({ ...values, [field.key]: value })}>
                 <Picker.Item label="Select…" value="" />

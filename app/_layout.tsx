@@ -5,6 +5,8 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import "@/global.css";
 import { AuthProvider } from "../contexts/AuthContext";
 import { WishlistProvider } from "../contexts/WishlistContext";
+import { SupportSessionBanner } from "@/components/tools/SupportSessionBanner";
+import { ChatAlerts } from "@/components/chat/ChatAlerts";
 import { ToastProvider } from "../components/ui/ToastBanner";
 
 export default function RootLayout() {
@@ -14,6 +16,7 @@ export default function RootLayout() {
         <AuthProvider>
           <WishlistProvider>
             <ToastProvider>
+              <SupportSessionBanner />
               <Stack
                 screenOptions={{
                   headerStyle: { backgroundColor: "#FFFFFF" },
@@ -50,6 +53,7 @@ export default function RootLayout() {
                     headerShown: false,
                   }}
                 />
+                <Stack.Screen name="auth/index" options={{ headerShown: false }} />
                 <Stack.Screen
                   name="auth/callback"
                   options={{
@@ -58,6 +62,7 @@ export default function RootLayout() {
                   }}
                 />
               </Stack>
+              <ChatAlerts />
             </ToastProvider>
           </WishlistProvider>
         </AuthProvider>

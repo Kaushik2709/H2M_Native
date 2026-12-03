@@ -41,7 +41,8 @@
       ],
       "expo-secure-store",
       "expo-web-browser",
-      "expo-sharing"
+      "expo-sharing",
+      ["expo-location", { "locationWhenInUsePermission": "Allow Hand2Mart to find nearby dealerships or save your showroom location." }]
     ],
     "experiments": {
       "typedRoutes": true,

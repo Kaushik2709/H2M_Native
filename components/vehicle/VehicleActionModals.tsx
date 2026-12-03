@@ -303,15 +303,26 @@ export const MakeOfferModal: React.FC<{
   );
 };
 
+const ownerReviewFields = [
+  ["performanceRating", "Performance (1–5)"], ["comfortRating", "Comfort (1–5)"],
+  ["fuelEfficiencyRating", "Fuel efficiency (1–5)"], ["valueForMoneyRating", "Value (1–5)"],
+  ["maintenanceRating", "Maintenance (1–5)"], ["ownershipMonths", "Months owned"],
+  ["kmsDuringOwnership", "Kilometres driven"],
+] as const;
+
 /* ─── Write Review Modal ────────────────────────────────────────────────── */
 export const WriteReviewModal: React.FC<{
   visible: boolean;
   vehicleId: string;
+  transactionId?: string;
   onClose: () => void;
   onSubmitted: () => void;
-}> = ({ visible, vehicleId, onClose, onSubmitted }) => {
+}> = ({ visible, vehicleId, transactionId, onClose, onSubmitted }) => {
   const { showToast } = useToast();
   const [rating, setRating] = useState(5);
+  const [details, setDetails] = useState<Record<string, string>>({});
+  const [pros, setPros] = useState("");
+  const [cons, setCons] = useState("");
   const [title, setTitle] = useState("");
   const [reviewText, setReviewText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -321,18 +332,30 @@ export const WriteReviewModal: React.FC<{
       showToast("Review too short", "Please write at least 10 characters.", "warning");
       return;
     }
+    const scores = Object.fromEntries(Object.entries(details).filter(([, value]) => value.trim()).map(([key, value]) => [key, Number(value)]));
+    if (Object.entries(scores).some(([key, value]) => !Number.isSafeInteger(value) || value < (key.endsWith("Rating") ? 1 : 0) || (key.endsWith("Rating") && value > 5))) {
+      showToast("Check your review details", "Scores must be between 1 and 5.", "warning");
+      return;
+    }
     try {
       setSubmitting(true);
       const res = await reviewService.createReview({
         vehicleId,
         overallRating: rating,
+        transactionId,
         title: title.trim() || undefined,
         reviewText: reviewText.trim(),
+        ...scores,
+        pros: pros.split("\n").map((line) => line.trim()).filter(Boolean),
+        cons: cons.split("\n").map((line) => line.trim()).filter(Boolean),
       });
       if (res.success) {
         showToast("Review submitted", "Thank you for sharing your experience.", "success");
         setTitle("");
         setReviewText("");
+        setDetails({});
+        setPros("");
+        setCons("");
         onSubmitted();
         onClose();
       } else {
@@ -387,6 +410,11 @@ export const WriteReviewModal: React.FC<{
             textAlignVertical="top"
           />
 
+          <ScrollView style={{ maxHeight: 190 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>
+            {ownerReviewFields.map(([key, label]) => <TextInput key={key} accessibilityLabel={label} placeholder={label} keyboardType="number-pad" value={details[key] || ""} onChangeText={(value) => setDetails((current) => ({ ...current, [key]: value }))} className="rounded-xl border border-slate-200 p-3" />)}
+            <TextInput accessibilityLabel="Pros" placeholder="Pros, one per line" multiline value={pros} onChangeText={setPros} className="rounded-xl border border-slate-200 p-3" />
+            <TextInput accessibilityLabel="Cons" placeholder="Cons, one per line" multiline value={cons} onChangeText={setCons} className="rounded-xl border border-slate-200 p-3" />
+          </ScrollView>
           <Button title="Submit Review" loading={submitting} onPress={handleSubmit} />
         </Pressable>
       </Pressable>

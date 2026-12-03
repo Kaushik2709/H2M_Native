@@ -227,6 +227,10 @@ export default function TabsLayout() {
       <Tabs.Screen name="Favorites" options={{ ...secondaryTab, title: "Saved vehicles" }} />
       <Tabs.Screen name="Messages" options={{ ...secondaryTab, title: "Messages" }} />
       <Tabs.Screen name="Notifications" options={{ ...secondaryTab, title: "Notifications" }} />
+      <Tabs.Screen name="Help" options={{ ...secondaryTab, title: "Help and support" }} />
+      <Tabs.Screen name="AgentNetwork" options={{ ...secondaryTab, title: "Agent network" }} />
+      <Tabs.Screen name="OwnerReviews" options={{ ...secondaryTab, title: "Owner reviews" }} />
+      <Tabs.Screen name="Dealers" options={{ ...secondaryTab, title: "Dealerships" }} />
       <Tabs.Screen name="Tools" options={{ ...secondaryTab, title: "Tools" }} />
       <Tabs.Screen name="Assistant" options={{ ...secondaryTab, title: "Assistant" }} />
     </Tabs>

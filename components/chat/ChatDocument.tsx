@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Modal, Platform, Text, View } from "react-native";
+import { Linking, Modal, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
 import { File, Paths } from "expo-file-system";
@@ -11,7 +11,7 @@ import { authService } from "@/services/auth.service";
 
 const privateDocument = /^\/api\/chat\/documents\/[\w-]+\/[\w.-]+$/;
 
-export function ChatDocument({ url, type }: { url: string; type?: string }) {
+export function ChatDocument({ url, type, label: customLabel }: { url: string; type?: string; label?: string }) {
   const [preview, setPreview] = useState<{ uri: string; headers?: Record<string, string> } | null>(null);
   const [previewError, setPreviewError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -31,7 +31,9 @@ export function ChatDocument({ url, type }: { url: string; type?: string }) {
     setError("");
     setPreviewError(false);
     if (!privatePath) {
-      setPreview({ uri: address.href });
+      if (customLabel && /\.pdf$/i.test(address.pathname)) {
+        try { await Linking.openURL(address.href); } catch { setError("Could not open the document."); }
+      } else setPreview({ uri: address.href });
       return;
     }
 
@@ -81,7 +83,7 @@ export function ChatDocument({ url, type }: { url: string; type?: string }) {
 
   return (
     <View className="gap-1">
-      <Button title={label} size="sm" variant="secondary" loading={busy} onPress={() => void open()} />
+      <Button title={customLabel || label} size="sm" variant="secondary" loading={busy} onPress={() => void open()} />
       {error ? <Text accessibilityRole="alert" className="text-red-800 bg-red-50 rounded-lg p-2">{error}</Text> : null}
       {preview ? (
         <Modal visible onRequestClose={() => setPreview(null)} animationType="fade">

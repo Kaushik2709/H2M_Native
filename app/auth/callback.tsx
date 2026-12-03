@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { authService } from "../../services/auth.service";
+import { authService, googleSignInErrorMessage } from "../../services/auth.service";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../components/ui/ToastBanner";
 
@@ -26,7 +26,7 @@ export default function AuthCallback() {
     const handleCallback = async () => {
       try {
         if (params.error) {
-          showToast("Sign-in failed", "Google sign-in could not be completed. Please try again.", "error");
+          showToast("Sign-in failed", googleSignInErrorMessage(params.error), "error");
           returnToApp();
           return;
         }

@@ -106,9 +106,25 @@ export const dealerTools: readonly RouteTool[] = [
   change("Cancel an auction", "DELETE", (id) => `/api/auctions/${id}`, "Auction"),
 ];
 
-const reviewFields = [amount("overallRating", "Rating (1–10)"), field("title", "Title"), long("summary", "Summary"), long("fullReview", "Full review")];
-const reviewBody = ({overallRating, title, summary, fullReview}: Record<string, string>) => ({
-  overallRating: Number(overallRating), title: title.trim(), summary: summary.trim(), fullReview: fullReview.trim(),
+const expertRatings = [
+  ["designRating", "Design"], ["performanceRating", "Performance"], ["comfortRating", "Comfort"],
+  ["featuresRating", "Features"], ["safetyRating", "Safety"], ["valueRating", "Value"],
+] as const;
+const reviewFields = [
+  amount("overallRating", "Rating (1–10)"), field("title", "Title"), long("summary", "Summary"), long("fullReview", "Full review"),
+  ...expertRatings.map(([key, label]) => ({ ...amount(key, `${label} (1–10)`), optional: true })),
+  { ...long("verdict", "Verdict"), optional: true }, { ...long("comparisonNotes", "Comparison notes"), optional: true },
+  field("idealBuyer", "Ideal buyer", true), field("videoUrl", "Video URL", true),
+  { ...long("pros", "Pros (one per line)"), optional: true },
+  { ...long("cons", "Cons (one per line)"), optional: true },
+  { ...long("competitors", "Competitors (one per line)"), optional: true },
+];
+const reviewLines = (value?: string) => value?.trim() ? value.split("\n").map((line) => line.trim()).filter(Boolean) : undefined;
+const reviewBody = (values: Record<string, string>) => ({
+  overallRating: Number(values.overallRating), title: values.title.trim(), summary: values.summary.trim(), fullReview: values.fullReview.trim(),
+  ...Object.fromEntries(expertRatings.filter(([key]) => values[key]?.trim()).map(([key]) => [key, Number(values[key])])),
+  verdict: optional(values.verdict), idealBuyer: optional(values.idealBuyer), comparisonNotes: optional(values.comparisonNotes), videoUrl: optional(values.videoUrl),
+  pros: reviewLines(values.pros), cons: reviewLines(values.cons), competitors: reviewLines(values.competitors),
 });
 
 export const adminTools: readonly RouteTool[] = [
@@ -140,7 +156,7 @@ export const adminTools: readonly RouteTool[] = [
   plain("View customer reviews awaiting moderation", "/api/reviews/admin/pending"),
   change("Approve a customer review", "POST", (id) => `/api/reviews/admin/${id}/approve`, "Review"),
   change("Reject a customer review", "DELETE", (id) => `/api/reviews/admin/${id}`, "Review"),
-  { title: "Create an expert review", fields: [idField("Vehicle"), ...reviewFields],
+  { title: "Create an expert review", fields: [{ ...idField("Vehicle"), type: "vehicle" }, ...reviewFields],
     makeRequest: (values) => ({ path: "/api/reviews/expert", method: "POST", body: {...reviewBody(values), vehicleId: values.id.trim()} }),
   },
   { title: "Update an expert review", fields: [idField("Review"), ...reviewFields],

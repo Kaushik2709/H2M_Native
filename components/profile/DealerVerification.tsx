@@ -3,11 +3,12 @@ import { Text, TextInput, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { kycService, type DealerVerificationProfile } from "@/services/kyc.service";
 
-export function DealerVerification({ dealer, onUpdated }: {
+export function DealerVerification({ dealer, onUpdated, initialOpen = false }: {
   dealer: DealerVerificationProfile;
   onUpdated: () => Promise<void>;
+  initialOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(initialOpen);
   const [gstNumber, setGstNumber] = useState(dealer.gstNumber || "");
   const [licenseNumber, setLicenseNumber] = useState(dealer.licenseNumber || "");
   const [busy, setBusy] = useState(false);

@@ -10,6 +10,7 @@ const links = [
   { title: "Marketplace", icon: "home-outline", href: "/" },
   { title: "Browse cars", icon: "car-sport-outline", href: "/Cars" },
   { title: "Browse bikes", icon: "bicycle-outline", href: "/Bikes" },
+  { title: "Dealerships", icon: "storefront-outline", href: "/Dealers" },
   { title: "Auctions", icon: "hammer-outline", href: "/Auction" },
   { title: "Sell a vehicle", icon: "add-circle-outline", href: "/Sell" },
   { title: "Bookings", icon: "calendar-outline", href: "/Bookings" },
@@ -18,6 +19,8 @@ const links = [
   { title: "Notifications", icon: "notifications-outline", href: "/Notifications" },
   { title: "Profile", icon: "person-outline", href: "/Profile" },
   { title: "Assistant", icon: "sparkles-outline", href: "/Assistant" },
+  { title: "Agent network", icon: "people-outline", href: "/AgentNetwork" },
+  { title: "Help and support", icon: "help-circle-outline", href: "/Help" },
   { title: "Tools", icon: "grid-outline", href: "/Tools" },
 ] as const;
 

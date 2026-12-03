@@ -136,6 +136,12 @@ export const reviewService = {
     performanceRating?: number;
     comfortRating?: number;
     valueForMoneyRating?: number;
+    fuelEfficiencyRating?: number;
+    maintenanceRating?: number;
+    ownershipMonths?: number;
+    kmsDuringOwnership?: number;
+    transactionId?: string;
+    usageType?: string;
   }): Promise<ApiResponse<{ id: string; vehicleId: string; message?: string }>> => {
     try {
       const response = await makeRequest("/api/reviews/vehicles", {

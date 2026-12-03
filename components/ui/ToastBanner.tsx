@@ -18,10 +18,11 @@ interface ToastPayload {
   title: string;
   message?: string;
   tone: ToastTone;
+  action?: () => void;
 }
 
 interface ToastContextType {
-  showToast: (title: string, message?: string, tone?: ToastTone) => void;
+  showToast: (title: string, message?: string, tone?: ToastTone, action?: () => void) => void;
 }
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
@@ -80,19 +81,19 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   }, [opacity, translateY]);
 
   const showToast = useCallback(
-    (title: string, message?: string, tone: ToastTone = "info") => {
+    (title: string, message?: string, tone: ToastTone = "info", action?: () => void) => {
       if (timerRef.current) clearTimeout(timerRef.current);
       if (tone === "success") triggerHaptic("success");
       else if (tone === "error") triggerHaptic("error");
       else triggerHaptic("light");
 
-      setToast({ id: Date.now(), title, message, tone });
+      setToast({ id: Date.now(), title, message, tone, action });
       translateY.value = withSpring(0, { damping: 18, stiffness: 220 });
       opacity.value = withTiming(1, { duration: 200 });
 
       timerRef.current = setTimeout(() => {
         hideToast();
-      }, 3200);
+      }, action ? 6500 : 3200);
     },
     [hideToast, opacity, translateY]
   );
@@ -122,7 +123,9 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ]}
         >
           <Pressable
-            onPress={hideToast}
+            accessibilityRole="button"
+            accessibilityLabel={toast.action ? "Open conversation" : "Dismiss notification"}
+            onPress={() => { hideToast(); toast.action?.(); }}
             style={{
               backgroundColor: meta.bg,
               borderLeftWidth: 4,
@@ -148,7 +151,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                 </Text>
               ) : null}
             </View>
-            <Ionicons name="close" size={16} color="#94A3B8" />
+            <Ionicons name={toast.action ? "arrow-forward" : "close"} size={16} color="#94A3B8" />
           </Pressable>
         </Animated.View>
       ) : null}

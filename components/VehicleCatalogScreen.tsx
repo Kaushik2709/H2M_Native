@@ -48,7 +48,17 @@ const bikePrices = [
   { label: "₹5 lakh and above", min: 500000 },
 ];
 
-type PickerName = "city" | "brand" | "model" | "price" | "fuel" | "transmission" | "sort";
+const advancedFilters = [
+  { key: "minYear", label: "Year from", options: Array.from({ length: 30 }, (_, i) => String(new Date().getFullYear() - i)) },
+  { key: "maxYear", label: "Year to", options: Array.from({ length: 30 }, (_, i) => String(new Date().getFullYear() - i)) },
+  { key: "maxKm", label: "Odometer (km)", options: ["20000", "40000", "60000", "80000", "100000"] },
+  { key: "bodyType", label: "Body type", options: ["Hatchback", "Sedan", "SUV", "MUV", "Coupe", "Convertible"] },
+  { key: "maxOwners", label: "Owners max.", options: ["1", "2", "3", "4"] },
+  { key: "minSeats", label: "Seats min.", options: ["4", "5", "6", "7", "8"] },
+] as const;
+type AdvancedFilter = typeof advancedFilters[number]["key"];
+
+type PickerName = AdvancedFilter | "city" | "brand" | "model" | "price" | "fuel" | "transmission" | "sort";
 type FilterGroup = {
   key: PickerName;
   label: string;
@@ -88,6 +98,8 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
   const [pending, setPending] = useState<"load" | "more" | "refresh" | null>("load");
   const [error, setError] = useState<"load" | "more" | null>(null);
   const [picker, setPicker] = useState<PickerName | null>(null);
+  const [advanced, setAdvanced] = useState<Partial<Record<AdvancedFilter, string>>>({});
+  const [grouped, setGrouped] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const [query, setQuery] = useState(initialSearch);
   const [search, setSearch] = useState(initialSearch);
@@ -173,10 +185,16 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
       transmission: transmission === ANY_TRANSMISSION ? undefined : transmission.toLowerCase(),
       minPrice: range?.min,
       maxPrice: range?.max,
+      minYear: advanced.minYear ? Number(advanced.minYear) : undefined,
+      maxYear: advanced.maxYear ? Number(advanced.maxYear) : undefined,
+      maxKm: advanced.maxKm ? Number(advanced.maxKm) : undefined,
+      maxOwners: advanced.maxOwners ? Number(advanced.maxOwners) : undefined,
+      minSeats: isCar && advanced.minSeats ? Number(advanced.minSeats) : undefined,
+      bodyType: isCar ? advanced.bodyType?.toLowerCase() || undefined : undefined,
       sortBy: chosenSort.key,
       page: targetPage,
       limit: 12,
-    }, { checkRelevance: true });
+    }, { checkRelevance: true, grouped });
     if (request !== catalogRequest.current) return;
 
     if (result.success && result.data) {
@@ -196,7 +214,7 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
       }
     }
     setPending(null);
-  }, [brand, chosenSort.key, city, fuel, model, price, prices, search, transmission, vehicleType]);
+  }, [advanced, brand, chosenSort.key, city, fuel, grouped, isCar, model, price, prices, search, transmission, vehicleType]);
 
   useEffect(() => {
     void fetchVehicles();
@@ -213,6 +231,7 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
     setTransmission(ANY_TRANSMISSION);
     setPrice(prices[0].label);
     setSort(undefined);
+    setAdvanced({});
   };
 
   const needsVehicleDetails = pending !== "load" && Boolean(searchResult?.needsVehicleDetails);
@@ -244,11 +263,23 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
       { key: "fuel", label: "Fuel", title: "Choose a fuel type", icon: "flash-outline", options: fuels, current: fuel, select: setFuel },
       { key: "transmission", label: "Transmission", title: "Choose a transmission", icon: "settings-outline", options: transmissions, current: transmission, select: setTransmission },
     );
+    for (const filter of advancedFilters) {
+      if (!isCar && (filter.key === "bodyType" || filter.key === "minSeats")) continue;
+      const options: readonly string[] = filter.options;
+      filterGroups.push({
+        key: filter.key, label: filter.label, title: filter.label, icon: "options-outline",
+        options: ["Any", ...options.filter((value) =>
+          (filter.key !== "maxYear" || !advanced.minYear || Number(value) >= Number(advanced.minYear))
+          && (filter.key !== "minYear" || !advanced.maxYear || Number(value) <= Number(advanced.maxYear)))],
+        current: advanced[filter.key] || "Any",
+        select: (value) => setAdvanced((previous) => ({ ...previous, [filter.key]: value === "Any" ? undefined : value })),
+      });
+    }
   }
   const sortGroup: FilterGroup = { key: "sort", label: "Sort", title: "Sort listings", icon: "swap-vertical-outline", options: sorts.map((item) => item.label), current: chosenSort.label, select: setSort };
   const currentGroup = [...filterGroups, sortGroup].find((item) => item.key === picker);
-  const filtersActive = Boolean(search || (city && city !== ALL_CITIES) || (brand && brand !== ALL_BRANDS) || model || fuel !== ANY_FUEL || transmission !== ANY_TRANSMISSION || price !== prices[0].label || sort);
-  const moreCount = Number(fuel !== ANY_FUEL) + Number(transmission !== ANY_TRANSMISSION);
+  const filtersActive = Boolean(search || (city && city !== ALL_CITIES) || (brand && brand !== ALL_BRANDS) || model || fuel !== ANY_FUEL || transmission !== ANY_TRANSMISSION || price !== prices[0].label || sort || Object.values(advanced).some(Boolean));
+  const moreCount = Number(fuel !== ANY_FUEL) + Number(transmission !== ANY_TRANSMISSION) + Object.values(advanced).filter(Boolean).length;
 
   return (
     <ScrollView
@@ -293,7 +324,7 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
         <View style={styles.filterRow}>
           {filterGroups.map((filter) => (
             <View key={filter.key} style={{ flexBasis: wide ? 142 : stackFilters ? "100%" : "45%", flexGrow: 1, minWidth: 0 }}>
-              <FilterButton label={filter.label} icon={filter.icon} value={filter.current} onPress={() => setPicker(filter.key)} />
+              <FilterButton label={filter.label} icon={filter.icon} value={advancedFilters.some(({ key }) => key === filter.key) ? filter.current === "Any" ? filter.label : `${filter.label}: ${filter.current}` : filter.current} onPress={() => setPicker(filter.key)} />
             </View>
           ))}
           <NativePressable
@@ -309,9 +340,13 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
         {filtersActive ? <MarketAction label="Clear filters" icon="close" onPress={clearFilters} /> : null}
       </View>
 
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 12 }}>
+        <Button title="By model" variant={grouped ? "primary" : "secondary"} onPress={() => setGrouped(true)} />
+        <Button title="All listings" variant={grouped ? "secondary" : "primary"} onPress={() => setGrouped(false)} />
+      </View>
       <View style={[styles.resultsHeader, !wide && { marginTop: 12 }]}>
         <Text accessibilityLiveRegion="polite" style={{ color: Market.ink, flex: 1, fontSize: 16, fontWeight: "800" }}>
-          {pending === "load" ? "Loading listings…" : error === "load" ? "Listings unavailable" : needsVehicleDetails ? "Add a vehicle detail to continue." : `${total.toLocaleString("en-IN")} ${total === 1 ? "listing" : "listings"}`}
+          {pending === "load" ? "Loading listings…" : error === "load" ? "Listings unavailable" : needsVehicleDetails ? "Add a vehicle detail to continue." : `${total.toLocaleString("en-IN")} ${grouped ? total === 1 ? "model" : "models" : total === 1 ? "listing" : "listings"}`}
         </Text>
         <View style={{ width: wide ? 196 : "50%" }}>
           <FilterButton label={sortGroup.label} icon={sortGroup.icon} value={chosenSort.label} onPress={() => setPicker("sort")} />
@@ -342,7 +377,7 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
       ) : (
         <>
           <View style={styles.grid}>
-            {vehicles.map((vehicle) => <View key={vehicle.id} style={{ width: cardWidth }}><VehicleListingCard vehicle={vehicle} showMatch={filtersActive} /></View>)}
+            {vehicles.map((vehicle) => <View key={vehicle.id} style={{ width: cardWidth }}><VehicleListingCard vehicle={vehicle} showMatch={filtersActive} />{grouped && (vehicle.offerCount ?? 0) > 1 ? <Text style={{ color: Market.muted, marginTop: 5 }}>{vehicle.offerCount} seller offers</Text> : null}</View>)}
           </View>
           {page < totalPages ? (
             <View style={{ alignSelf: "center", alignItems: "center", gap: 8, marginTop: 20 }}>

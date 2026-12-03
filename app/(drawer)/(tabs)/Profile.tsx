@@ -10,7 +10,7 @@ import {
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWishlist } from "@/contexts/WishlistContext";
 import { vehicleService } from "@/services/vehicle.service";
@@ -30,6 +30,7 @@ import {
 } from "@/components/motion/MotionPrimitives";
 import { ListingEditor } from "@/components/profile/ListingEditor";
 import { CreateAuctionModal } from "@/components/profile/CreateAuctionModal";
+import { DealerReferrals } from "@/components/profile/DealerReferrals";
 import { DealerVerification } from "@/components/profile/DealerVerification";
 import { EditProfileModal, KycModal } from "@/components/profile/ProfileModals";
 import type { UserKycStatus, Vehicle } from "@/types";
@@ -46,6 +47,7 @@ const listingBadgeTone = (status?: string) => {
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const { verifyTrade } = useLocalSearchParams<{ verifyTrade?: string }>();
   const { width, fontScale } = useWindowDimensions();
   const { user, isAuthenticated, isLoading, signOut, refreshUser } = useAuth();
   const { items: wishlistItems } = useWishlist();
@@ -246,7 +248,9 @@ export default function ProfileScreen() {
           ))}
         </View>
 
-        {dealer ? <DealerVerification key={dealer.id} dealer={dealer} onUpdated={loadProfileData} /> : null}
+        <Button title="Review a purchase" variant="secondary" onPress={() => router.push("/OwnerReviews")} />
+        {dealer ? <DealerVerification key={`${dealer.id}:${verifyTrade || ""}`} initialOpen={verifyTrade === "1"} dealer={dealer} onUpdated={loadProfileData} /> : null}
+        {dealer && user.userType === "dealer" ? <DealerReferrals key={dealer.id} /> : null}
 
         {/* My Listings */}
         <FadeInSlide index={2} className="mb-5">

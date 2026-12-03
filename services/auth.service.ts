@@ -16,6 +16,21 @@ const NATIVE_GOOGLE_SESSION = "hand2mart-google-verifier";
 const NATIVE_GOOGLE_CALLBACK = "h2mnative://auth/callback";
 const GOOGLE_SESSION_TIMEOUT = 10 * 60 * 1000;
 
+export function googleSignInErrorMessage(error: unknown): string {
+  switch (error) {
+    case "google_cancelled":
+      return "Google sign-in was cancelled. You can try again when you’re ready.";
+    case "google_session_expired":
+      return "Your sign-in session expired or the browser blocked its cookie. Start again from Profile.";
+    case "google_email_missing":
+      return "Google did not share an email address. Choose a Google account with an email address.";
+    case "google_account_unavailable":
+      return "Google verified your account, but Hand2Mart couldn’t load or save your profile. Please try again.";
+    default:
+      return "Google sign-in could not be completed. Please try again.";
+  }
+}
+
 export interface AuthResponse {
   success: boolean;
   data?: {
@@ -34,6 +49,8 @@ class AuthService {
   private nativeGoogleSession?: Promise<AuthResponse>;
   private googleExchange?: { code: string; promise: Promise<AuthResponse> };
   private refreshInFlight?: Promise<boolean>;
+  private identityVersion = 0;
+  private adminSession?: { token: string; refreshToken: string | null; user: User };
   private authListeners = new Set<() => void>();
 
   onAuthStateInvalidated(listener: () => void): () => void {
@@ -54,6 +71,7 @@ class AuthService {
   }
 
   async initialize(): Promise<void> {
+    if (this.adminSession) return;
     try {
       const [token, refreshToken, userData] = await Promise.all([
         AsyncStorage.getItem(TOKEN_KEY),
@@ -61,6 +79,7 @@ class AuthService {
         AsyncStorage.getItem(USER_KEY),
       ]);
 
+      if (this.adminSession) return;
       this.token = token;
       this.refreshToken = refreshToken;
       if (userData) {
@@ -69,6 +88,51 @@ class AuthService {
     } catch (error) {
       console.error("Error initializing auth:", error);
     }
+  }
+
+  isImpersonating(): boolean {
+    return Boolean(this.adminSession);
+  }
+
+  async startSupportSession(id: string): Promise<ApiResponse<User>> {
+    if (this.adminSession || !this.token || this.user?.userType !== "admin" || id === this.user.id) {
+      return { success: false, error: "An administrator session is required." };
+    }
+    const adminId = this.user.id;
+    try {
+      const response = await this.makeAuthenticatedRequest(`/api/admin/impersonate/${encodeURIComponent(id)}`, { method: "POST" });
+      const result: ApiResponse<{ token: string; user: User }> = await response.json();
+      if (!result.success || !result.data?.token || !result.data.user) return { success: false, error: result.error || "Could not start support session." };
+      if (!this.token || this.user?.id !== adminId || this.user.userType !== "admin" || this.adminSession) return { success: false, error: "Your session changed. Try again." };
+      this.adminSession = { token: this.token, refreshToken: this.refreshToken, user: this.user };
+      this.identityVersion += 1;
+      this.token = result.data.token;
+      this.refreshToken = null;
+      this.user = result.data.user;
+      return { success: true, data: this.user };
+    } catch {
+      return { success: false, error: "Could not start support session." };
+    }
+  }
+
+  async endSupportSession(): Promise<ApiResponse<User>> {
+    const admin = this.adminSession;
+    if (!admin) return { success: false, error: "No support session is active." };
+    try {
+      const response = await this.makeAuthenticatedRequest("/api/admin/impersonate/end", {
+        method: "POST", headers: { "X-Admin-Token": admin.token }, signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok && response.status !== 401 && response.status !== 403) return { success: false, error: "Could not end support session. Try again." };
+    } catch {
+      // The support token is memory-only and can be discarded while offline.
+    }
+    if (this.adminSession !== admin) return { success: false, error: "Your session changed." };
+    this.adminSession = undefined;
+    this.identityVersion += 1;
+    this.token = admin.token;
+    this.refreshToken = admin.refreshToken;
+    this.user = admin.user;
+    return { success: true, data: admin.user };
   }
 
   getToken(): string | null {
@@ -209,7 +273,8 @@ class AuthService {
     firstName: string;
     lastName?: string;
     dealershipName: string;
-    businessAddress: { city: string; state: string };
+    businessAddress: { city: string; state: string; street?: string; pincode?: string; latitude?: number; longitude?: number };
+    languages?: string[];
     phone?: string;
     gstNumber?: string;
     licenseNumber?: string;
@@ -314,7 +379,7 @@ class AuthService {
       return { success: false, error: "Unexpected Google sign-in return address." };
     }
     const code = callback.searchParams.get("code");
-    if (!code) return { success: false, error: "Google sign-in could not be completed. Please try again." };
+    if (!code) return { success: false, error: googleSignInErrorMessage(callback.searchParams.get("error")) };
     return this.exchangeGoogleCode(code);
   }
 
@@ -333,7 +398,7 @@ class AuthService {
 
   async setUser(user: User): Promise<void> {
     this.user = user;
-    await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
+    if (!this.adminSession) await AsyncStorage.setItem(USER_KEY, JSON.stringify(user));
   }
 
   async getProfile(): Promise<ApiResponse<User>> {
@@ -441,10 +506,12 @@ class AuthService {
   }
 
   private async clearLocalAuthState(): Promise<void> {
+    this.identityVersion += 1;
     this.token = null;
     this.refreshToken = null;
     this.user = null;
     this.googleExchange = undefined;
+    this.adminSession = undefined;
     try {
       await Promise.all([
         AsyncStorage.removeItem(TOKEN_KEY),
@@ -462,13 +529,14 @@ class AuthService {
       await this.initialize();
     }
 
-    if (this.token) {
+    const signOutToken = this.adminSession?.token || this.token;
+    if (signOutToken) {
       try {
         await fetch(`${API_BASE}/api/auth/signout`, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${this.token}`,
+            Authorization: `Bearer ${signOutToken}`,
           },
         });
       } catch {
@@ -489,6 +557,7 @@ class AuthService {
 
     const fullUrl = `${API_BASE}${endpoint}`;
     const originalToken = this.token;
+    const identityVersion = this.identityVersion;
     const headers: Record<string, string> = {
       ...(options.headers as Record<string, string>),
     };
@@ -507,8 +576,10 @@ class AuthService {
         headers,
       });
 
+      if (identityVersion !== this.identityVersion) throw new Error("The signed-in account changed.");
       if (response.status === 401 && this.refreshToken) {
         const refreshed = (this.token && this.token !== originalToken) || await this.refreshAccessToken();
+        if (identityVersion !== this.identityVersion) throw new Error("The signed-in account changed.");
         if (refreshed) {
           const retryHeaders: Record<string, string> = {
             ...(options.headers as Record<string, string>),
@@ -524,7 +595,8 @@ class AuthService {
         }
       }
 
-      if (response.status === 401 && this.token === originalToken && !this.refreshToken) {
+      if (identityVersion !== this.identityVersion) throw new Error("The signed-in account changed.");
+      if (response.status === 401 && this.token === originalToken && !this.refreshToken && !this.adminSession) {
         await this.clearLocalAuthState();
       }
 

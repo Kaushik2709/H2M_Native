@@ -1,5 +1,8 @@
 import React, { useState } from "react";
 import { Platform, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
+import * as Location from "expo-location";
+import { useLocalSearchParams } from "expo-router";
+import { requestRoute } from "@/services/route-request";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from "@/contexts/AuthContext";
@@ -14,6 +17,7 @@ export const AuthPromptCard: React.FC<{
   title: string;
   subtitle: string;
 }> = ({ eyebrow = "HAND2MART ACCOUNT", title, subtitle }) => {
+  const { ref } = useLocalSearchParams<{ ref?: string }>();
   const { signInWithGoogle, dealerLogin, dealerRegister } = useAuth();
   const { showToast } = useToast();
   const { width } = useWindowDimensions();
@@ -21,13 +25,17 @@ export const AuthPromptCard: React.FC<{
 
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState("");
-  const [accountType, setAccountType] = useState<"buyer" | "dealer">("buyer");
-  const [register, setRegister] = useState(false);
+  const [accountType, setAccountType] = useState<"buyer" | "dealer">(ref ? "dealer" : "buyer");
+  const [register, setRegister] = useState(Boolean(ref));
+  const [address, setAddress] = useState({ street: "", pincode: "", languages: "" });
+  const [position, setPosition] = useState<{ latitude: number; longitude: number }>();
+  const [locating, setLocating] = useState(false);
+  const [referralStatus, setReferralStatus] = useState("");
   const [firstName, setFirstName] = useState("");
   const [dealershipName, setDealershipName] = useState("");
   const [city, setCity] = useState("");
   const [state, setState] = useState("");
-  const [referralCode, setReferralCode] = useState("");
+  const [referralCode, setReferralCode] = useState(typeof ref === "string" ? ref : "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [dealerLoading, setDealerLoading] = useState(false);
@@ -47,6 +55,28 @@ export const AuthPromptCard: React.FC<{
     }
   };
 
+  const locateShowroom = async () => {
+    setLocating(true);
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (!permission.granted) throw new Error("You can still enter the showroom address manually.");
+      const { coords: { latitude, longitude } } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      setPosition({ latitude, longitude });
+    } catch (error) {
+      showToast("Could not locate the showroom", error instanceof Error ? error.message : undefined, "warning");
+    } finally {
+      setLocating(false);
+    }
+  };
+
+  const checkReferral = async () => {
+    const code = referralCode.trim().replace(/[\s-]+/g, "").toUpperCase();
+    if (!code) return;
+    setReferralStatus("Checking referral…");
+    const result = await requestRoute<{ dealershipName?: string }>({ path: `/api/referrals/${encodeURIComponent(code)}` }, false);
+    setReferralStatus(result.success ? "Referral code recognized." : result.error || "Could not verify this referral code.");
+  };
+
   const handleDealerLogin = async () => {
     if (!email.trim() || !password) {
       showToast("Missing details", "Enter dealer email and password.", "warning");
@@ -56,10 +86,14 @@ export const AuthPromptCard: React.FC<{
       showToast("Check your details", "Enter your name, dealership, city, state and a password of at least 8 characters.", "warning");
       return;
     }
+    if (register && address.pincode.trim() && !/^[1-9]\d{5}$/.test(address.pincode.trim())) {
+      showToast("Check your PIN code", "Enter a six-digit Indian PIN code.", "warning");
+      return;
+    }
     try {
       setDealerLoading(true);
       const res = register
-        ? await dealerRegister({ firstName: firstName.trim(), dealershipName: dealershipName.trim(), businessAddress: { city: city.trim(), state: state.trim() }, email: email.trim(), password, referralCode: referralCode.trim() || undefined })
+        ? await dealerRegister({ firstName: firstName.trim(), dealershipName: dealershipName.trim(), businessAddress: { city: city.trim(), state: state.trim(), street: address.street.trim() || undefined, pincode: address.pincode.trim() || undefined, ...position }, languages: address.languages.trim() ? address.languages.split(",").map((language) => language.trim()).filter(Boolean) : undefined, email: email.trim(), password, referralCode: referralCode.trim() || undefined })
         : await dealerLogin(email, password);
       if (res.success) {
         showToast(register ? "Dealer account created" : "Welcome back", undefined, "success");
@@ -135,7 +169,15 @@ export const AuthPromptCard: React.FC<{
                   <TextInput accessibilityLabel="Dealership name" placeholder="Dealership name" value={dealershipName} onChangeText={setDealershipName} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900" />
                   <TextInput accessibilityLabel="Dealership city" placeholder="Dealership city" autoCapitalize="words" value={city} onChangeText={setCity} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900" />
                   <TextInput accessibilityLabel="Dealership state" placeholder="Dealership state" autoCapitalize="words" value={state} onChangeText={setState} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900" />
-                  <TextInput accessibilityLabel="Referral code (optional)" placeholder="Referral code (optional)" value={referralCode} onChangeText={setReferralCode} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900" />
+                  {(["street", "pincode", "languages"] as const).map((key) => {
+                    const label = key === "street" ? "Showroom street address" : key === "pincode" ? "Showroom PIN code" : "Languages (comma-separated)";
+                    return <TextInput key={key} accessibilityLabel={label} placeholder={label} value={address[key]} onChangeText={(value) => setAddress((current) => ({ ...current, [key]: value }))} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900" />;
+                  })}
+                  <Button title={position ? "Update showroom location" : "Use current showroom location"} size="sm" variant="secondary" loading={locating} onPress={() => void locateShowroom()} />
+                  {position ? <Text className="text-slate-600">Showroom coordinates added.</Text> : null}
+                  <TextInput accessibilityLabel="Referral code (optional)" placeholder="Referral code (optional)" value={referralCode} onChangeText={(value) => { setReferralCode(value); setReferralStatus(""); }} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900" />
+                  {referralCode.trim() ? <Button title="Verify referral code" variant="ghost" size="sm" onPress={() => void checkReferral()} /> : null}
+                  {referralStatus ? <Text accessibilityLiveRegion="polite" className="text-slate-600">{referralStatus}</Text> : null}
                 </>
               ) : null}
               <TextInput

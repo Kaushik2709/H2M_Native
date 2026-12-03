@@ -13,6 +13,10 @@ import type {
 
 export type { Vehicle, VehicleListFilters, VehicleListResult, ApiResponse };
 
+export type SaleHolder = { purchaseRequestId?: string; bookingId?: string; buyerName: string; kind: "approved_request" | "deposit" | "place_order" };
+export type SaleChoice = { purchaseRequestId: string } | { soldTo: "other" };
+export type SaleResult = { feeWaived?: boolean; feeAmount?: number; freeSelloutsRemaining?: number };
+
 export interface CreateVehicleData {
   title: string;
   brand: string;
@@ -57,7 +61,7 @@ export const vehicleService = {
    */
   getVehicles: async (
     filters: VehicleListFilters = {},
-    { checkRelevance = false } = {},
+    { checkRelevance = false, grouped = false } = {},
   ): Promise<ApiResponse<VehicleListResult>> => {
     try {
       const params = new URLSearchParams();
@@ -76,6 +80,8 @@ export const vehicleService = {
       if (typeof filters.minYear === "number") params.append("minYear", String(filters.minYear));
       if (typeof filters.maxYear === "number") params.append("maxYear", String(filters.maxYear));
       if (typeof filters.maxKm === "number") params.append("maxKm", String(filters.maxKm));
+      if (typeof filters.maxOwners === "number") params.append("maxOwners", String(filters.maxOwners));
+      if (typeof filters.minSeats === "number") params.append("minSeats", String(filters.minSeats));
       if (filters.negotiable) params.append("negotiable", "true");
       if (filters.saleType) params.append("saleType", filters.saleType);
       if (filters.sortBy) params.append("sortBy", filters.sortBy);
@@ -84,7 +90,7 @@ export const vehicleService = {
 
       const request = async (): Promise<ApiResponse<VehicleListResult>> => {
         const query = params.toString();
-        const response = await fetch(`${API_BASE}/api/vehicles${query ? `?${query}` : ""}`);
+        const response = await fetch(`${API_BASE}/api/vehicles${grouped ? "/grouped" : ""}${query ? `?${query}` : ""}`);
         return response.json();
       };
       const result = await request();
@@ -197,10 +203,15 @@ export const vehicleService = {
   /**
    * Get comparable dealer offers for a vehicle
    */
-  getVehicleOffers: async (id: string, buyerCity?: string): Promise<ApiResponse<Vehicle[]>> => {
+  getVehicleOffers: async (id: string, buyerCity?: string, origin?: { latitude: number; longitude: number }): Promise<ApiResponse<Vehicle[]>> => {
     try {
-      const query = buyerCity ? `?buyerCity=${encodeURIComponent(buyerCity)}` : "";
-      const response = await fetch(`${API_BASE}/api/vehicles/${id}/offers${query}`);
+      const query = new URLSearchParams();
+      if (buyerCity) query.set("buyerCity", buyerCity);
+      if (origin) {
+        query.set("latitude", String(origin.latitude));
+        query.set("longitude", String(origin.longitude));
+      }
+      const response = await fetch(`${API_BASE}/api/vehicles/${id}/offers?${query}`);
       return await response.json();
     } catch (error: any) {
       return {
@@ -288,11 +299,11 @@ export const vehicleService = {
     }
   },
 
-  async markSold(id: string, salePrice: number): Promise<ApiResponse<unknown>> {
+  async markSold(id: string, salePrice: number, choice?: SaleChoice): Promise<ApiResponse<SaleResult> & { holders?: SaleHolder[] }> {
     try {
       const response = await makeRequest(`/api/vehicles/${id}/mark-sold`, {
         method: "POST",
-        body: JSON.stringify({ salePrice }),
+        body: JSON.stringify({ salePrice, ...choice }),
       });
       return await response.json();
     } catch {

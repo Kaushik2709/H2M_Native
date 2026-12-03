@@ -86,6 +86,8 @@ export interface Vehicle {
   match?: "exact" | "partial";
   missing?: string[];
   missingKeys?: string[];
+  offerCount?: number;
+  distanceKm?: number;
   ownerId?: string;
   dealerId?: string | null;
   specId?: string | null;
@@ -173,6 +175,8 @@ export interface VehicleListFilters {
   minYear?: number;
   maxYear?: number;
   maxKm?: number;
+  maxOwners?: number;
+  minSeats?: number;
   negotiable?: boolean;
   saleType?: SaleType;
   sortBy?:
@@ -446,6 +450,8 @@ export interface ChatThread {
   unreadCount?: number;
   lastMessage?: { text: string; sender: ChatMessage["sender"]; at: string } | null;
   lastActivityAt?: string;
+  engineState?: string | null;
+  pendingReply?: boolean;
   retryMessage?: {
     messageId: string;
     text: string;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { randomUUID } from "expo-crypto";
 import { AuthPromptCard } from "@/components/AuthPromptCard";
 import { ChatAttachmentPicker } from "@/components/chat/ChatAttachmentPicker";
@@ -9,16 +10,19 @@ import { useChatScroll } from "@/hooks/useChatScroll";
 import { useChatAttachmentDraft } from "@/hooks/useChatAttachmentDraft";
 import { Button } from "@/components/ui/Button";
 import { useAuth } from "@/contexts/AuthContext";
-import { assistantService } from "@/services/assistant.service";
+import { assistantService, type AssistantAction } from "@/services/assistant.service";
+import { chatService } from "@/services/chat.service";
 import type { ChatThread } from "@/types";
 
 export default function AssistantScreen() {
   const { user, isAuthenticated } = useAuth();
   const focused = useIsFocused();
-  const { listingId, threadId } = useLocalSearchParams<{ listingId?: string; threadId?: string }>();
+  const { listingId, threadId, prefill } = useLocalSearchParams<{ listingId?: string; threadId?: string; prefill?: string }>();
   const router = useRouter();
   const [session, setSession] = useState<ChatThread | null>(null);
+  const [actions, setActions] = useState<AssistantAction[]>([]);
   const [draft, setDraft] = useState("");
+  const [draftReady, setDraftReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loadingSession, setLoadingSession] = useState(Boolean(threadId));
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -27,15 +31,35 @@ export default function AssistantScreen() {
   const sendGeneration = useRef(0);
   const attachment = useChatAttachmentDraft(JSON.stringify([user?.id, threadId, listingId]));
   const chatScroll = useChatScroll(session?.id);
+  const draftKey = user?.id ? `assistant:draft:${user.id}:${threadId || listingId || "new"}` : undefined;
 
   useEffect(() => {
     setSession(null);
-    setDraft("");
+    setActions([]);
+    setDraft(prefill || "");
     setError("");
     setBusy(false);
     pending.current = null;
     return () => { sendGeneration.current += 1; };
-  }, [isAuthenticated, user?.id, threadId, listingId]);
+  }, [isAuthenticated, user?.id, threadId, listingId, prefill]);
+
+  useEffect(() => {
+    let active = true;
+    setDraftReady(false);
+    if (draftKey) void AsyncStorage.getItem(draftKey).then((saved) => {
+      if (active && !prefill && saved) setDraft(saved);
+    }).catch(() => {}).finally(() => { if (active) setDraftReady(true); });
+    else setDraftReady(true);
+    return () => { active = false; };
+  }, [draftKey, prefill]);
+
+  useEffect(() => {
+    if (!draftKey || !draftReady) return;
+    const timer = setTimeout(() => {
+      void (draft.trim() ? AsyncStorage.setItem(draftKey, draft) : AsyncStorage.removeItem(draftKey)).catch(() => {});
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [draft, draftKey, draftReady]);
 
   useEffect(() => {
     if (!focused) return;
@@ -56,11 +80,32 @@ export default function AssistantScreen() {
     return () => { active = false; };
   }, [focused, isAuthenticated, threadId, loadAttempt]);
 
+  const pendingThread = session?.pendingReply ? session.id : undefined;
+  useEffect(() => {
+    if (!focused || !pendingThread || busy) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const result = await assistantService.loadSession(pendingThread);
+      if (!active) return;
+      if (result.success && result.data) setSession(result.data);
+      else timer = setTimeout(refresh, 5000);
+      if (result.success && result.data?.pendingReply) timer = setTimeout(refresh, 3500);
+    };
+    timer = setTimeout(refresh, 3500);
+    return () => { active = false; clearTimeout(timer); };
+  }, [focused, pendingThread, busy]);
+
   if (!isAuthenticated) {
     return <AuthPromptCard title="Hand2Mart Assistant" subtitle="Sign in to ask about vehicles and continue previous conversations." />;
   }
 
   const paused = session?.agentActive === false;
+  const state = session?.engineState;
+  const suggestions = state === "seller_collect_condition" ? ["First owner, no accident", "Add service history"]
+    : state === "seller_confirm_specs" ? ["Yes, those specs are correct", "I need to correct the specs"]
+    : listingId ? ["Is this vehicle still available?", "What is the service history?"]
+    : ["Show me available cars", "Help me sell my vehicle"];
   const dealerCopy = session?.counterpartyRole === "buyer";
   const threadUnavailable = Boolean(threadId && !session);
   const showMessages = (id: string) =>
@@ -69,7 +114,7 @@ export default function AssistantScreen() {
   const send = async (retry?: ChatThread["retryMessage"]) => {
     const text = retry?.text ?? draft.trim();
     const retryMedia = retry?.extra?.media_url;
-    if (busy || loadingSession || threadUnavailable || paused || attachment.picking || (!text && !(retry ? retryMedia : attachment.file))) return;
+    if (busy || pendingThread || loadingSession || threadUnavailable || paused || attachment.picking || (!text && !(retry ? retryMedia : attachment.file))) return;
 
     const generation = sendGeneration.current;
     const current = () => sendGeneration.current === generation;
@@ -105,6 +150,8 @@ export default function AssistantScreen() {
       if (result.success && result.data?.thread) {
         chatScroll.follow();
         setSession(result.data.thread);
+        const replyActions = result.data.actions;
+        setActions(Array.isArray(replyActions) ? replyActions.filter((action) => action?.type === "connect_dealer") : []);
         if (!retry || sameDraft) {
           setDraft((draftText) => draftText.trim() === text ? "" : draftText);
           attachment.clear();
@@ -127,25 +174,40 @@ export default function AssistantScreen() {
     }
   };
 
-  const switchMode = async (connect: boolean) => {
+  const switchMode = async (connect: boolean, action?: AssistantAction) => {
     if (!session || busy || loadingSession) return;
+    const generation = sendGeneration.current;
+    const current = () => sendGeneration.current === generation;
     setBusy(true);
     setError("");
     try {
       if (connect) {
+        if (action && typeof action.listing_id === "string" && action.listing_id.trim()) {
+          const text = typeof action.text === "string" ? action.text.trim() : "";
+          const response = await chatService.connectDealer(action.listing_id, text || undefined);
+          if (!current()) return;
+          if (response.success && response.data?.threadId) {
+            setActions([]);
+            showMessages(response.data.threadId);
+          } else setError(response.error || "Could not connect to the seller.");
+          return;
+        }
         const response = await assistantService.connectDealer(session.id);
+        if (!current()) return;
         if (response.success && response.data?.buyerThreadId) {
           setSession({ ...session, agentActive: false });
+          setActions([]);
           showMessages(response.data.buyerThreadId);
         } else setError(response.error || "Could not connect to the seller.");
       } else {
         const response = await assistantService.resumeAgent(session.id);
+        if (!current()) return;
         if (response.success && response.data) {
           const loaded = await assistantService.loadSession(session.id);
-          setSession(loaded.success && loaded.data ? loaded.data : { ...session, ...response.data });
+          if (current()) setSession(loaded.success && loaded.data ? loaded.data : { ...session, ...response.data });
         } else setError(response.error || "Could not resume the assistant.");
       }
-    } finally { setBusy(false); }
+    } finally { if (current()) setBusy(false); }
   };
 
   return (
@@ -159,6 +221,19 @@ export default function AssistantScreen() {
             {message.media_url ? <ChatDocument url={message.media_url} type={message.type} /> : null}
           </View>
         ))}
+        {!paused && actions.map((action, index) => (
+          <Button
+            key={`${action.listing_id ?? "thread"}:${index}`}
+            title={typeof action.label === "string" && action.label.trim() ? action.label.trim() : "Connect to seller"}
+            variant="secondary"
+            disabled={busy || loadingSession}
+            onPress={() => void switchMode(true, action)}
+          />
+        ))}
+        {pendingThread ? <Text accessibilityLiveRegion="polite" className="text-slate-600">Preparing a reply…</Text> : null}
+        {state === "seller_collect_trade" && user?.userType === "dealer" && !paused ? (
+          <Button title="Open dealer trade verification" variant="secondary" onPress={() => router.push({ pathname: "/Profile", params: { verifyTrade: "1" } })} />
+        ) : null}
         {error ? <Text accessibilityRole="alert" className="text-red-800 bg-red-50 p-3 rounded-xl">{error}</Text> : null}
         {!paused && session?.retryMessage ? (
           <Button title="Retry saved message" variant="secondary" disabled={busy || loadingSession} onPress={() => void send(session.retryMessage)} />
@@ -172,7 +247,7 @@ export default function AssistantScreen() {
             {!dealerCopy ? <Button title="Resume assistant" loading={busy} disabled={loadingSession} onPress={() => void switchMode(false)} /> : null}
             <Button title={dealerCopy ? "Open buyer conversation" : "Open seller conversation"} variant="secondary" disabled={busy} onPress={() => showMessages(session.id)} />
           </View>
-        ) : session && (session.listingId || listingId) ? <Button title="Connect to seller" variant="secondary" disabled={busy || loadingSession} onPress={() => void switchMode(true)} /> : null}
+        ) : session && !actions.length && (session.listingId || listingId) ? <Button title="Connect to seller" variant="secondary" disabled={busy || loadingSession} onPress={() => void switchMode(true)} /> : null}
       </ScrollView>
       {!dealerCopy && !threadUnavailable ? (
         <View className="w-full max-w-[760px] self-center gap-2 p-4 border-t border-slate-200 bg-white">
@@ -180,10 +255,15 @@ export default function AssistantScreen() {
             <ChatAttachmentPicker fileName={attachment.file?.name} error={attachment.error} disabled={busy || loadingSession} picking={attachment.picking}
               onPick={() => void attachment.pick()} onRemove={attachment.clear} />
           ) : null}
+          {!paused && !draft && !busy && !pendingThread && (!session?.messages?.length || state === "seller_collect_condition" || state === "seller_confirm_specs") ? (
+            <View className="flex-row flex-wrap gap-2">
+              {suggestions.map((text) => <Button key={text} title={text} size="sm" variant="ghost" onPress={() => setDraft(text)} />)}
+            </View>
+          ) : null}
           <View className="flex-row gap-2">
             <TextInput accessibilityLabel="Ask an assistant question" placeholder="Ask a question" value={draft}
-              onChangeText={setDraft} editable={!busy && !loadingSession && !paused} maxLength={12000} className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 text-slate-900" />
-            <Button title="Send" loading={busy && !paused} disabled={(!draft.trim() && !attachment.file) || attachment.picking || paused || loadingSession} onPress={() => void send()} />
+              onChangeText={setDraft} editable={!busy && !pendingThread && !loadingSession && !paused} maxLength={12000} className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 text-slate-900" />
+            <Button title="Send" loading={busy && !paused} disabled={(!draft.trim() && !attachment.file) || attachment.picking || paused || Boolean(pendingThread) || loadingSession} onPress={() => void send()} />
           </View>
         </View>
       ) : null}

@@ -7,6 +7,8 @@ import React, {
 } from "react";
 import { authService, User, AuthResponse } from "../services/auth.service";
 
+import type { ApiResponse } from "@/types";
+
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
@@ -16,6 +18,9 @@ interface AuthContextType {
   dealerRegister: (data: Parameters<typeof authService.dealerRegister>[0]) => Promise<AuthResponse>;
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
+  isImpersonating: boolean;
+  startSupportSession: (id: string) => Promise<ApiResponse<User>>;
+  endSupportSession: () => Promise<ApiResponse<User>>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -115,6 +120,17 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
+  const startSupportSession = async (id: string) => {
+    const result = await authService.startSupportSession(id);
+    if (result.success && result.data) setUser(result.data);
+    return result;
+  };
+  const endSupportSession = async () => {
+    const result = await authService.endSupportSession();
+    if (result.success && result.data) setUser(result.data);
+    return result;
+  };
+
   const isAuthenticated = !!user && authService.isAuthenticated();
 
   return (
@@ -128,6 +144,9 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         dealerRegister,
         signOut,
         refreshUser,
+        isImpersonating: authService.isImpersonating(),
+        startSupportSession,
+        endSupportSession,
       }}
     >
       {children}
