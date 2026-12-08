@@ -1,7 +1,6 @@
-import { Platform } from "react-native";
 import { API_BASE } from "../config/api";
 import { authService } from "./auth.service";
-import { uploadChatFile } from "./chat-attachments.service";
+import { appendChatFile, type ChatFile } from "./chat-attachments.service";
 import { hasVehicleSearchIntent } from "../utils/vehicle-search-intent";
 import type {
   ApiResponse,
@@ -29,7 +28,7 @@ export interface CreateVehicleData {
   kilometersDriven?: number;
   price: number;
   negotiable?: boolean;
-  location: string;
+  location?: string;
   city: string;
   state: string;
   description?: string;
@@ -44,6 +43,16 @@ export interface CreateVehicleData {
   numberOfOwners?: number;
   vehicleCondition?: "excellent" | "good" | "fair" | "needs_work";
   specId?: string;
+  specNotFound?: boolean;
+  registrationState?: string;
+  insuranceValidUntil?: string;
+  insuranceType?: string;
+  accidentHistory?: boolean;
+  floodDamage?: boolean;
+  tyreCondition?: string;
+  exteriorScore?: number;
+  interiorScore?: number;
+  engineScore?: number;
   registrationNumber?: string;
   rcDocumentUrl?: string;
 }
@@ -82,6 +91,12 @@ export const vehicleService = {
       if (typeof filters.maxKm === "number") params.append("maxKm", String(filters.maxKm));
       if (typeof filters.maxOwners === "number") params.append("maxOwners", String(filters.maxOwners));
       if (typeof filters.minSeats === "number") params.append("minSeats", String(filters.minSeats));
+      if (filters.color) params.append("color", filters.color);
+      if (filters.listedWithinDays) params.append("listedWithinDays", String(filters.listedWithinDays));
+      if (filters.registrationState) params.append("registrationState", filters.registrationState);
+      if (filters.accidentFree) params.append("accidentFree", "true");
+      if (filters.floodFree) params.append("floodFree", "true");
+      if (filters.rcVerified) params.append("rcVerified", "true");
       if (filters.negotiable) params.append("negotiable", "true");
       if (filters.saleType) params.append("saleType", filters.saleType);
       if (filters.sortBy) params.append("sortBy", filters.sortBy);
@@ -161,13 +176,12 @@ export const vehicleService = {
   /**
    * Get vehicle by ID (uses optional auth so owners see extended fields)
    */
-  getVehicleById: async (id: string): Promise<ApiResponse<Vehicle>> => {
+  getVehicleById: async (id: string, authenticated = false): Promise<ApiResponse<Vehicle>> => {
     try {
       await authService.initialize();
       const token = authService.getToken();
-      const response = await fetch(`${API_BASE}/api/vehicles/${id}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-      });
+      const path = `/api/vehicles/${encodeURIComponent(id)}`;
+      const response = authenticated || token ? await makeRequest(path) : await fetch(API_BASE + path);
       return await response.json();
     } catch (error: any) {
       return {
@@ -286,7 +300,7 @@ export const vehicleService = {
    */
   updateVehicle: async (
     id: string,
-    updates: Partial<CreateVehicleData>
+    updates: Partial<Omit<CreateVehicleData, "registrationNumber">> & { images?: string[]; registrationNumber?: string | null }
   ): Promise<ApiResponse<Vehicle>> => {
     try {
       const response = await makeRequest(`/api/vehicles/${id}`, {
@@ -333,113 +347,15 @@ export const vehicleService = {
     }
   },
 
-  async uploadRegistrationDocument(asset: {
-    uri: string;
-    fileName?: string | null;
-    mimeType?: string;
-  }): Promise<ApiResponse<{ url: string }>> {
-    return uploadChatFile({
-      uri: asset.uri,
-      name: asset.fileName || "registration.jpg",
-      mimeType: asset.mimeType || "image/jpeg",
-    }, "document");
-  },
-
-  /**
-   * Create a new vehicle listing with images (POST /api/vehicles)
-   */
-  createVehicle: async (
-    vehicleData: CreateVehicleData,
-    images: string[]
-  ): Promise<ApiResponse<Vehicle>> => {
+  async createVehicle(vehicleData: CreateVehicleData, images: ChatFile[]): Promise<ApiResponse<Vehicle>> {
     try {
-      if (!authService.getToken()) {
-        await authService.initialize();
-      }
-      const token = authService.getToken();
-      if (!token) {
-        return { success: false, error: "Authentication required" };
-      }
-
       const formData = new FormData();
-      formData.append("title", vehicleData.title);
-      formData.append("brand", vehicleData.brand);
-      formData.append("model", vehicleData.model);
-      if (vehicleData.variant) formData.append("variant", vehicleData.variant);
-      formData.append("year", vehicleData.year.toString());
-      formData.append("vehicleType", vehicleData.vehicleType);
-      formData.append("fuelType", vehicleData.fuelType);
-      formData.append("transmission", vehicleData.transmission);
-      if (typeof vehicleData.kilometersDriven === "number") {
-        formData.append("kilometersDriven", vehicleData.kilometersDriven.toString());
+      for (const [key, value] of Object.entries(vehicleData)) {
+        const part = typeof value === "string" ? value.trim() : value;
+        if (part == null || part === "") continue;
+        formData.append(key, typeof part === "object" ? JSON.stringify(part) : String(part));
       }
-      formData.append("price", vehicleData.price.toString());
-      formData.append("negotiable", String(vehicleData.negotiable ?? true));
-      formData.append("location", vehicleData.location);
-      formData.append("city", vehicleData.city);
-      formData.append("state", vehicleData.state || "India");
-      if (vehicleData.description) formData.append("description", vehicleData.description);
-      if (vehicleData.saleType) formData.append("saleType", vehicleData.saleType);
-      if (vehicleData.color) formData.append("color", vehicleData.color);
-      if (vehicleData.bodyType) formData.append("bodyType", vehicleData.bodyType);
-      if (typeof vehicleData.numberOfOwners === "number") {
-        formData.append("numberOfOwners", String(vehicleData.numberOfOwners));
-      }
-      if (vehicleData.vehicleCondition) {
-        formData.append("vehicleCondition", vehicleData.vehicleCondition);
-      }
-      if (vehicleData.specId) formData.append("specId", vehicleData.specId);
-      if (vehicleData.registrationNumber) formData.append("registrationNumber", vehicleData.registrationNumber);
-      if (vehicleData.rcDocumentUrl) formData.append("rcDocumentUrl", vehicleData.rcDocumentUrl);
-      if (vehicleData.financingAvailable !== undefined) {
-        formData.append("financingAvailable", String(vehicleData.financingAvailable));
-      }
-      if (vehicleData.testDriveAvailable !== undefined) {
-        formData.append("testDriveAvailable", String(vehicleData.testDriveAvailable));
-      }
-      if (vehicleData.features) {
-        formData.append("features", JSON.stringify(vehicleData.features));
-      }
-      if (vehicleData.serviceHistory) {
-        formData.append("serviceHistory", JSON.stringify(vehicleData.serviceHistory));
-      }
-      if (vehicleData.insuranceDetails) {
-        formData.append("insuranceDetails", JSON.stringify(vehicleData.insuranceDetails));
-      }
-
-      if (Platform.OS === "web") {
-        for (let i = 0; i < images.length; i++) {
-          const imageUri = images[i];
-          try {
-            const uriAsAny = imageUri as any;
-            if (uriAsAny instanceof File || uriAsAny instanceof Blob) {
-              formData.append("images", uriAsAny);
-              continue;
-            }
-            const response = await fetch(imageUri);
-            if (!response.ok) continue;
-            const blob = await response.blob();
-            const filename = imageUri.startsWith("data:")
-              ? `image_${i}.jpg`
-              : imageUri.split("/").pop() || `image_${i}.jpg`;
-            const file = new File([blob], filename, { type: blob.type || "image/jpeg" });
-            formData.append("images", file);
-          } catch {
-            // Skip unreadable image
-          }
-        }
-      } else {
-        images.forEach((imageUri, index) => {
-          const filename = imageUri.split("/").pop() || `image_${index}.jpg`;
-          const match = /\.(\w+)$/.exec(filename);
-          const type = match ? `image/${match[1]}` : "image/jpeg";
-          formData.append("images", {
-            uri: Platform.OS === "android" ? imageUri : imageUri.replace("file://", ""),
-            name: filename,
-            type,
-          } as any);
-        });
-      }
+      for (const image of images) await appendChatFile(formData, "images", image);
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 60000);
@@ -455,6 +371,8 @@ export const vehicleService = {
           return {
             success: false,
             error: data?.error || data?.message || "Failed to create vehicle listing",
+            code: data?.code,
+            field: data?.field,
           };
         }
         return data;

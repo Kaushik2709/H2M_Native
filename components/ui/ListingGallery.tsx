@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
@@ -18,14 +18,7 @@ export function ListingGallery({ images, width, children }: GalleryProps) {
   const [active, setActive] = useState(0);
   const current = Math.max(0, Math.min(active, gallery.length - 1));
   const previousWidth = useRef(width);
-  const height = width >= 720 ? 362 : 300;
-
-  useEffect(() => {
-    if (previousWidth.current !== width) {
-      previousWidth.current = width;
-      scroll.current?.scrollTo({ x: current * width, animated: false });
-    }
-  }, [current, width]);
+  const height = Math.min(width >= 720 ? 480 : 340, Math.round(width * 0.75));
 
   return (
     <View style={{ backgroundColor: Market.light }}>
@@ -33,12 +26,23 @@ export function ListingGallery({ images, width, children }: GalleryProps) {
         <>
           <ScrollView
             ref={scroll}
+            style={{ width }}
             horizontal pagingEnabled showsHorizontalScrollIndicator={false}
             scrollEventThrottle={16}
-            onScroll={(event) => setActive(Math.round(event.nativeEvent.contentOffset.x / width))}
+            onContentSizeChange={() => {
+              if (previousWidth.current === width) return;
+              previousWidth.current = width;
+              scroll.current?.scrollTo({ x: current * width, animated: false });
+            }}
+            onScroll={({ nativeEvent }) => {
+              if (previousWidth.current !== width || Math.abs(nativeEvent.layoutMeasurement.width - width) > 1) return;
+              setActive(Math.round(nativeEvent.contentOffset.x / width));
+            }}
           >
             {gallery.map((uri, index) => (
-              <ListingPhoto key={`${uri}-${index}`} uri={uri} style={{ width, height }} />
+              <ListingPhoto key={`${uri}-${index}`} uri={uri.trim()} contentFit="contain"
+                label={index === current ? `Vehicle photo ${index + 1} of ${gallery.length}` : undefined}
+                style={{ width, height, backgroundColor: Market.hero }} />
             ))}
           </ScrollView>
           <LinearGradient colors={["#112B2177", "transparent"]} pointerEvents="none"
@@ -66,15 +70,27 @@ export function ListingGallery({ images, width, children }: GalleryProps) {
                   );
                 })}
               </View>
-              <View pointerEvents="none" style={{ position: "absolute", bottom: 34, alignSelf: "center", backgroundColor: "#112B21DB", paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12 }}>
+              <View pointerEvents="none" style={{ position: "absolute", top: height - 34, alignSelf: "center", backgroundColor: "#112B21DB", paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12 }}>
                 <Text accessibilityLiveRegion="polite" style={{ fontSize: 12, color: Market.surface, fontWeight: "700" }}>
                   Photo {current + 1} of {gallery.length}
                 </Text>
               </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ padding: 8, gap: 8 }}>
+                {gallery.map((uri, index) => (
+                  <NativePressable key={`${uri}-${index}`} accessibilityRole="button"
+                    accessibilityLabel={`Show vehicle photo ${index + 1}`}
+                    accessibilityState={{ selected: current === index }}
+                    onPress={() => scroll.current?.scrollTo({ x: index * width, animated: true })}
+                    style={{ borderWidth: 2, borderColor: current === index ? Market.green : "transparent", borderRadius: 10 }}>
+                    <ListingPhoto uri={uri.trim()} contentFit="contain" style={{ width: 66, height: 48, borderRadius: 8 }} />
+                  </NativePressable>
+                ))}
+              </ScrollView>
             </>
           ) : null}
         </>
-      ) : <ListingPhoto style={{ width, height: 260 }} />}
+      ) : <ListingPhoto style={{ width, height }} />}
       {children}
     </View>
   );

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   ScrollView,
@@ -8,6 +8,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
+import { API_WS_BASE } from "@/config/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { auctionService } from "@/services/auction.service";
 import { Button } from "@/components/ui/Button";
@@ -41,24 +42,33 @@ export default function LiveAuctionScreen() {
   const [startingPrice, setStartingPrice] = useState("");
   const [isPlacingBid, setIsPlacingBid] = useState(false);
   const [isStarting, setIsStarting] = useState(false);
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const version = useRef(0);
 
   const isAdmin = user?.userType === "admin";
 
   const fetchState = useCallback(async () => {
+    const atStart = version.current;
     try {
       const res = await auctionService.getLiveAuctionState();
       if (res.success && res.data) {
         const raw = res.data as any;
-        setState({
-          isRunning: Boolean(raw.isRunning),
-          itemName: raw.itemName || "",
-          currentBid: Number(raw.currentBid || 0),
-          currentBidder: raw.currentBidder || raw.highestBidder || "",
-          timeLeft: Number(raw.timeLeft ?? raw.timeRemaining ?? 0),
-          serverConnected: Boolean(raw.serverConnected),
-          connectedClients: Number(raw.connectedClients ?? 0),
+        setState((previous) => {
+          if (previous && atStart !== version.current) {
+            return { ...previous, serverConnected: Boolean(raw.serverConnected), connectedClients: Number(raw.connectedClients ?? 0) };
+          }
+          return {
+            isRunning: Boolean(raw.isRunning),
+            itemName: raw.itemName || "",
+            currentBid: Number(raw.currentBid || 0),
+            currentBidder: raw.currentBidder || raw.highestBidder || "",
+            timeLeft: Number(raw.timeLeft ?? raw.timeRemaining ?? 0),
+            serverConnected: Boolean(raw.serverConnected),
+            connectedClients: Number(raw.connectedClients ?? 0),
+          };
         });
-      }
+      } else setState((previous) => previous && { ...previous, serverConnected: false });
     } finally {
       setLoading(false);
     }
@@ -71,6 +81,56 @@ export default function LiveAuctionScreen() {
     }, 5000);
     return () => clearInterval(interval);
   }, [fetchState]);
+
+  useEffect(() => {
+    let active = true;
+    let socket: WebSocket | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = 2_000;
+    const reconnect = () => {
+      if (!active) return;
+      setSocketConnected(false);
+      timer = setTimeout(connect, delay);
+      delay = Math.min(delay * 2, 30_000);
+    };
+    const connect = () => {
+      if (!active) return;
+      try {
+        socket = new WebSocket(`${API_WS_BASE}/ws/auction`);
+        socket.onopen = () => {
+          if (!active) return;
+          delay = 2_000;
+          setSocketConnected(true);
+        };
+        socket.onmessage = ({ data }) => {
+          if (!active) return;
+          try {
+            const event = JSON.parse(String(data));
+            if (!["auction_state", "auction_update", "auction_end"].includes(event.type) || !event.data) return;
+            const update: Partial<LiveAuctionState> = event.data;
+            version.current += 1;
+            setState((previous) => ({
+              isRunning: event.type !== "auction_end" && (update.isRunning ?? previous?.isRunning ?? false),
+              itemName: update.itemName ?? previous?.itemName,
+              currentBid: update.currentBid ?? previous?.currentBid ?? 0,
+              currentBidder: update.currentBidder ?? previous?.currentBidder,
+              timeLeft: event.type === "auction_end" ? 0 : update.timeLeft ?? previous?.timeLeft ?? 0,
+              serverConnected: update.serverConnected ?? previous?.serverConnected ?? false,
+              connectedClients: previous?.connectedClients ?? 0,
+            }));
+          } catch {
+            // The periodic HTTP refresh covers malformed frames.
+          }
+        };
+        socket.onclose = reconnect;
+      } catch {
+        reconnect();
+      }
+    };
+    setSocketConnected(false);
+    connect();
+    return () => { active = false; clearTimeout(timer); socket?.close(); };
+  }, [connectionAttempt]);
 
   const submitLiveBid = async (amount: number) => {
     if (!isAuthenticated) {
@@ -155,7 +215,7 @@ export default function LiveAuctionScreen() {
             <View className="flex-row items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-full">
               <PulseBeacon color={state?.serverConnected ? "#34D399" : "#EF4444"} size={6} />
               <Text className="text-xs font-bold text-slate-200">
-                {state?.serverConnected ? "Online" : "Offline"}
+                {state?.serverConnected ? socketConnected ? "Live updates" : "Polling" : "Offline"}
               </Text>
             </View>
             <Text className="text-[10px] text-slate-400 mt-1">
@@ -164,6 +224,12 @@ export default function LiveAuctionScreen() {
           </View>
         </FadeInSlide>
 
+        {(!state?.serverConnected || !socketConnected) ? <View className="mb-4">
+          <Button title="Retry live connection" variant="secondary" onPress={() => {
+            setConnectionAttempt((previous) => previous + 1);
+            void fetchState();
+          }} />
+        </View> : null}
         {/* Spotlight Card */}
         <FadeInSlide index={1}>
           <LinearGradient

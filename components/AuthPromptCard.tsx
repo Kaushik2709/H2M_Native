@@ -1,22 +1,30 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Platform, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import * as Location from "expo-location";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { rememberWorkflowDestination } from "@/utils/auth-next";
 import { requestRoute } from "@/services/route-request";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
+import { NativePressable } from "@/components/ui/NativePressable";
 import { AnimatedSegmentedControl, FadeInSlide, ScalePressable } from "@/components/motion/MotionPrimitives";
 import { useToast } from "@/components/ui/ToastBanner";
 import { Market } from "@/constants/marketplace";
+import { PolicyAgreement } from "@/components/PolicyAgreement";
+import { authService } from "@/services/auth.service";
+import { fetchPolicies, policyVersions, readPolicies, type Policy } from "@/services/policy.service";
 import { Shadows } from "@/constants/theme";
 
 export const AuthPromptCard: React.FC<{
   eyebrow?: string;
   title: string;
   subtitle: string;
-}> = ({ eyebrow = "HAND2MART ACCOUNT", title, subtitle }) => {
+  next?: Href;
+  preferDealer?: boolean;
+}> = ({ eyebrow = "HAND2MART ACCOUNT", title, subtitle, next, preferDealer }) => {
+  const router = useRouter();
   const { ref } = useLocalSearchParams<{ ref?: string }>();
   const { signInWithGoogle, dealerLogin, dealerRegister } = useAuth();
   const { showToast } = useToast();
@@ -25,7 +33,7 @@ export const AuthPromptCard: React.FC<{
 
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleError, setGoogleError] = useState("");
-  const [accountType, setAccountType] = useState<"buyer" | "dealer">(ref ? "dealer" : "buyer");
+  const [accountType, setAccountType] = useState<"buyer" | "dealer">(ref || preferDealer ? "dealer" : "buyer");
   const [register, setRegister] = useState(Boolean(ref));
   const [address, setAddress] = useState({ street: "", pincode: "", languages: "" });
   const [position, setPosition] = useState<{ latitude: number; longitude: number }>();
@@ -38,12 +46,36 @@ export const AuthPromptCard: React.FC<{
   const [referralCode, setReferralCode] = useState(typeof ref === "string" ? ref : "");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
   const [dealerLoading, setDealerLoading] = useState(false);
+  const [dealerDetails, setDealerDetails] = useState({ lastName: "", phone: "", gstNumber: "", licenseNumber: "", description: "" });
+  const [policies, setPolicies] = useState<Policy[]>([]);
+  const [loadingPolicies, setLoadingPolicies] = useState(true);
+  const [agreed, setAgreed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void fetchPolicies().then((result) => {
+      if (!active) return;
+      if (result.success) setPolicies(readPolicies(result.data));
+      setLoadingPolicies(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const buyerMode = accountType === "buyer";
+  const visiblePolicies = policies.filter(({ id }) => !buyerMode || id !== "dealer_terms");
+  const policyRequired = visiblePolicies.length > 0;
+
+  useEffect(() => { setAgreed(false); }, [accountType, register, policies]);
 
   const handleGoogle = async () => {
+    if (loadingPolicies || (policyRequired && !agreed)) return;
     try {
       setGoogleError("");
       setGoogleLoading(true);
+      await authService.rememberGooglePolicyAgreement(policyVersions(visiblePolicies));
+      await rememberWorkflowDestination(next);
       const res = await signInWithGoogle();
       if (!res.success && res.error && !res.error.includes("Redirecting")) {
         setGoogleError(res.error);
@@ -78,6 +110,7 @@ export const AuthPromptCard: React.FC<{
   };
 
   const handleDealerLogin = async () => {
+    if (register && (loadingPolicies || (policyRequired && !agreed))) return;
     if (!email.trim() || !password) {
       showToast("Missing details", "Enter dealer email and password.", "warning");
       return;
@@ -93,9 +126,13 @@ export const AuthPromptCard: React.FC<{
     try {
       setDealerLoading(true);
       const res = register
-        ? await dealerRegister({ firstName: firstName.trim(), dealershipName: dealershipName.trim(), businessAddress: { city: city.trim(), state: state.trim(), street: address.street.trim() || undefined, pincode: address.pincode.trim() || undefined, ...position }, languages: address.languages.trim() ? address.languages.split(",").map((language) => language.trim()).filter(Boolean) : undefined, email: email.trim(), password, referralCode: referralCode.trim() || undefined })
+        ? await dealerRegister({
+            ...Object.fromEntries(Object.entries(dealerDetails).map(([key, value]) => [key, value.trim() || undefined])),
+            acceptedPolicies: policyRequired ? policyVersions(visiblePolicies) : undefined,
+            firstName: firstName.trim(), dealershipName: dealershipName.trim(), businessAddress: { city: city.trim(), state: state.trim(), street: address.street.trim() || undefined, pincode: address.pincode.trim() || undefined, ...position }, languages: address.languages.trim() ? address.languages.split(",").map((language) => language.trim()).filter(Boolean) : undefined, email: email.trim(), password, referralCode: referralCode.trim() || undefined })
         : await dealerLogin(email, password);
       if (res.success) {
+        if (!next && res.data?.user?.userType === "admin") router.replace("/admin");
         showToast(register ? "Dealer account created" : "Welcome back", undefined, "success");
       } else {
         showToast(register ? "Could not create account" : "Login failed", res.error || "Check your details and try again.", "error");
@@ -140,7 +177,10 @@ export const AuthPromptCard: React.FC<{
           <Text className="text-sm text-market-muted mt-2 leading-5">{subtitle}</Text>
 
           <View className="mt-5">
-            <AnimatedSegmentedControl value={accountType} onChange={setAccountType} options={[
+            <AnimatedSegmentedControl value={accountType} onChange={(type) => {
+              setPasswordVisible(false);
+              setAccountType(type);
+            }} options={[
               { value: "buyer", label: "Buyer" },
               { value: "dealer", label: "Dealer" },
             ]} />
@@ -148,10 +188,11 @@ export const AuthPromptCard: React.FC<{
           {accountType === "buyer" ? (
             <>
               <Text className="text-sm text-slate-600 mt-4">Sign in with Google to browse, book and message sellers.</Text>
+              <PolicyAgreement documents={visiblePolicies} checked={agreed} onChange={setAgreed} />
               <ScalePressable
                 accessibilityLabel="Continue with Google"
                 onPress={handleGoogle}
-                disabled={googleLoading}
+                disabled={googleLoading || loadingPolicies || (policyRequired && !agreed)}
                 className="mt-4 bg-market-forest rounded-2xl py-4 px-5 flex-row items-center justify-center gap-3"
                 style={Shadows.md}
               >
@@ -177,6 +218,13 @@ export const AuthPromptCard: React.FC<{
                   {position ? <Text className="text-slate-600">Showroom coordinates added.</Text> : null}
                   <TextInput accessibilityLabel="Referral code (optional)" placeholder="Referral code (optional)" value={referralCode} onChangeText={(value) => { setReferralCode(value); setReferralStatus(""); }} className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-slate-900" />
                   {referralCode.trim() ? <Button title="Verify referral code" variant="ghost" size="sm" onPress={() => void checkReferral()} /> : null}
+                  {(["lastName", "phone", "gstNumber", "licenseNumber", "description"] as const).map((key) => {
+                    const label = { lastName: "Last name", phone: "Phone", gstNumber: "GSTIN", licenseNumber: "Trade licence number", description: "About your dealership" }[key];
+                    return <TextInput key={key} accessibilityLabel={label} placeholder={label} value={dealerDetails[key]}
+                      onChangeText={(value) => setDealerDetails((current) => ({ ...current, [key]: value }))}
+                      className="bg-slate-50 border border-slate-200 rounded-xl p-3" />;
+                  })}
+                  <PolicyAgreement documents={visiblePolicies} checked={agreed} onChange={setAgreed} />
                   {referralStatus ? <Text accessibilityLiveRegion="polite" className="text-slate-600">{referralStatus}</Text> : null}
                 </>
               ) : null}
@@ -190,22 +238,46 @@ export const AuthPromptCard: React.FC<{
                 onChangeText={setEmail}
                 className="bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3.5 text-sm text-slate-900"
               />
-              <TextInput
-                accessibilityLabel="Password"
-                placeholder="Password"
-                placeholderTextColor="#94A3B8"
-                secureTextEntry
-                value={password}
-                onChangeText={setPassword}
-                className="bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3.5 text-sm text-slate-900"
-              />
+              <View className="flex-row items-center rounded-2xl border border-slate-200 bg-slate-50">
+                <TextInput
+                  accessibilityLabel="Password"
+                  placeholder="Password"
+                  placeholderTextColor="#94A3B8"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete={register ? "new-password" : "current-password"}
+                  secureTextEntry={!passwordVisible}
+                  value={password}
+                  onChangeText={setPassword}
+                  className="min-w-0 flex-1 py-3.5 pl-4 pr-1 text-sm text-slate-900"
+                />
+                <NativePressable
+                  accessibilityRole="button"
+                  accessibilityLabel={passwordVisible ? "Hide password" : "Show password"}
+                  onPress={() => setPasswordVisible((visible) => !visible)}
+                  style={({ pressed }) => ({
+                    width: 48,
+                    height: 48,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    borderRadius: 12,
+                    backgroundColor: pressed ? Market.light : "transparent",
+                  })}
+                >
+                  <Ionicons name={passwordVisible ? "eye-off-outline" : "eye-outline"} size={20} color={Market.muted} aria-hidden />
+                </NativePressable>
+              </View>
               <Button
                 title={register ? "Create dealer account" : "Sign in as dealer"}
                 variant="primary"
                 loading={dealerLoading}
+                disabled={register && (loadingPolicies || (policyRequired && !agreed))}
                 onPress={handleDealerLogin}
               />
-              <Button title={register ? "I already have an account" : "Register a dealership"} variant="ghost" size="sm" onPress={() => setRegister(!register)} />
+              <Button title={register ? "I already have an account" : "Register a dealership"} variant="ghost" size="sm" onPress={() => {
+                setPasswordVisible(false);
+                setRegister((current) => !current);
+              }} />
 
             </View>
           )}

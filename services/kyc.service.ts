@@ -33,7 +33,15 @@ export interface DealerVerificationProfile {
   dealershipName?: string;
   gstNumber?: string | null;
   licenseNumber?: string | null;
-  verification?: { status: UserKycStatus["status"]; rejectionReason?: string | null };
+  status?: string;
+  verification?: { status: UserKycStatus["status"]; rejectionReason?: string | null; submittedAt?: string; reviewedAt?: string };
+}
+
+export function dealerVerificationStatus(dealer?: DealerVerificationProfile | null): UserKycStatus["status"] | undefined {
+  if (!dealer) return undefined;
+  if (dealer.verification?.status) return dealer.verification.status;
+  if (dealer.status === "verified" || dealer.status === "rejected") return dealer.status;
+  return "not_submitted";
 }
 
 export const kycService = {

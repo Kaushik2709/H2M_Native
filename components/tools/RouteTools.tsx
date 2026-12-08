@@ -39,7 +39,7 @@ function makeRows(value: unknown, parent = "", level = 0): Row[] {
   });
 }
 
-export function RouteTools({ tools }: { tools: readonly RouteTool[] }) {
+export function RouteTools({ tools, vehicleId }: { tools: readonly RouteTool[]; vehicleId?: string }) {
   const [chosen, setChosen] = useState(0);
   const [values, setValues] = useState<Values>({});
   const [status, setStatus] = useState("");
@@ -50,12 +50,12 @@ export function RouteTools({ tools }: { tools: readonly RouteTool[] }) {
 
   useEffect(() => {
     setChosen(0);
-    setValues({});
+    setValues(vehicleId ? { id: vehicleId } : {});
     setStatus("");
     setRows([]);
     setError("");
     setPending(null);
-  }, [tools]);
+  }, [tools, vehicleId]);
 
   const item = tools[chosen];
   if (!item) return null;
@@ -104,7 +104,7 @@ export function RouteTools({ tools }: { tools: readonly RouteTool[] }) {
       <View className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <Picker accessibilityLabel="Choose an action" enabled={!busy} selectedValue={chosen} onValueChange={(next) => {
           setChosen(Number(next));
-          setValues({});
+          setValues(vehicleId ? { id: vehicleId } : {});
           setError("");
           setStatus("");
           setRows([]);
@@ -126,7 +126,7 @@ export function RouteTools({ tools }: { tools: readonly RouteTool[] }) {
               </Picker>
             </View>
           ) : (
-            <TextInput accessibilityLabel={field.title} value={values[field.key] || ""} editable={!busy}
+            <TextInput accessibilityLabel={field.title} value={values[field.key] || ""} editable={!busy && !(vehicleId && field.key === "id")}
               secureTextEntry={field.type === "password"} multiline={field.type === "multiline"}
               keyboardType={field.type === "number" ? "decimal-pad" : "default"} autoCapitalize="none"
               onChangeText={(value) => setValues({ ...values, [field.key]: value })}

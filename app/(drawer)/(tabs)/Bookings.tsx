@@ -1,6 +1,5 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
-  Image,
   RefreshControl,
   ScrollView,
   Text,
@@ -9,7 +8,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { useFocusEffect, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useAuth } from "@/contexts/AuthContext";
 import { bookingService } from "@/services/booking.service";
 import { testDriveService } from "@/services/testdrive.service";
@@ -19,6 +18,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ListingPhoto } from "@/components/ui/ListingPhoto";
 import { useToast } from "@/components/ui/ToastBanner";
 import {
   AnimatedSegmentedControl,
@@ -28,7 +28,6 @@ import {
 } from "@/components/motion/MotionPrimitives";
 import type { Booking, PurchaseRequest, TestDrive } from "@/types";
 import {
-  FALLBACK_VEHICLE_IMAGE,
   formatINR,
   formatShortDate,
 } from "@/utils/formatters";
@@ -52,6 +51,7 @@ const statusTone = (status: string) => {
 
 export default function BookingsScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ incoming?: string; tab?: string }>();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { showToast } = useToast();
 
@@ -59,6 +59,10 @@ export default function BookingsScreen() {
   const incoming = showIncoming && user?.userType === "dealer";
   const [failed, setFailed] = useState<HubTab[]>([]);
   const [tab, setTab] = useState<HubTab>("bookings");
+  useEffect(() => {
+    if (params.incoming !== undefined) setShowIncoming(params.incoming === "1");
+    if (params.tab === "bookings" || params.tab === "testdrives" || params.tab === "offers") setTab(params.tab);
+  }, [params.incoming, params.tab]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [testDrives, setTestDrives] = useState<TestDrive[]>([]);
   const [offers, setOffers] = useState<PurchaseRequest[]>([]);
@@ -247,7 +251,7 @@ export default function BookingsScreen() {
                 b.vehicle?.title ||
                 `${b.vehicle?.year || ""} ${b.vehicle?.brand || ""} ${b.vehicle?.model || ""}`.trim() ||
                 "Vehicle Booking";
-              const img = b.vehicle?.images?.[0] || FALLBACK_VEHICLE_IMAGE;
+              const photo = b.vehicle?.images?.find((image) => image.trim());
               return (
                 <FadeInSlide key={b.id} index={idx} className="mb-3">
                   <View
@@ -265,11 +269,7 @@ export default function BookingsScreen() {
                       }}
                       className="flex-row p-3.5 gap-3.5"
                     >
-                      <Image
-                        source={{ uri: img }}
-                        className="w-24 h-24 rounded-2xl bg-slate-100"
-                        resizeMode="cover"
-                      />
+                      <ListingPhoto uri={photo} label={title} style={{ width: 96, height: 96, borderRadius: 16 }} />
                       <View className="flex-1 justify-between">
                         <View className="flex-row items-start justify-between gap-2">
                           <Text className="text-sm font-extrabold text-slate-900 flex-1" numberOfLines={2}>

@@ -127,6 +127,37 @@ const reviewBody = (values: Record<string, string>) => ({
   pros: reviewLines(values.pros), cons: reviewLines(values.cons), competitors: reviewLines(values.competitors),
 });
 
+const recordVehicle = idField("Vehicle");
+const recordCheckPath = (id: string): Path => `/api/admin/vehicles/${key(id)}/checks`;
+const optionalNumber = (value?: string) => value?.trim() ? Number(value) : undefined;
+const yesNo = (value: string) => value === "Yes" ? true : value === "No" ? false : undefined;
+
+export const vehicleRecordTools: readonly RouteTool[] = [
+  { title: "View vehicle record checks", fields: [recordVehicle], makeRequest: ({ id }) => ({ path: recordCheckPath(id) }) },
+  { title: "Run vehicle record check", fields: [recordVehicle],
+    description: "The API reuses a recent result when one is available.",
+    makeRequest: ({ id }) => ({ path: recordCheckPath(id), method: "POST", body: { force: false } }) },
+  { title: "Record a manual vehicle check", fields: [recordVehicle,
+    choice("source", "Record source", ["mparivahan", "digilocker", "echallan"]),
+    choice("found", "Registration record found", ["Yes", "No"]),
+    field("ownerName", "Registered owner", true), amount("ownerCount", "Owner count", true),
+    choice("financed", "Loan on record", ["Yes", "No"], true), field("financer", "Financer", true),
+    amount("pendingChallans", "Pending challans", true), field("rcStatus", "RC status", true),
+    field("insuranceValidUntil", "Insurance valid until (YYYY-MM-DD)", true),
+    field("pucValidUntil", "PUC valid until (YYYY-MM-DD)", true),
+    field("fitnessValidUntil", "Fitness valid until (YYYY-MM-DD)", true),
+    choice("blacklisted", "Blacklisted", ["Yes", "No"], true),
+  ], makeRequest: ({ id, source, found, ownerName, ownerCount, financed, financer, pendingChallans, rcStatus, insuranceValidUntil,
+    pucValidUntil, fitnessValidUntil, blacklisted }) => ({
+      path: `/api/admin/vehicles/${key(id)}/checks/manual`, method: "POST", body: { sources: [source], facts: {
+        found: yesNo(found), ownerName: optional(ownerName), ownerCount: optionalNumber(ownerCount),
+        financed: yesNo(financed), financer: optional(financer), pendingChallans: optionalNumber(pendingChallans),
+        rcStatus: optional(rcStatus), insuranceValidUntil: optional(insuranceValidUntil),
+        pucValidUntil: optional(pucValidUntil), fitnessValidUntil: optional(fitnessValidUntil), blacklisted: yesNo(blacklisted),
+      } },
+    }) },
+];
+
 export const adminTools: readonly RouteTool[] = [
   { title: "Find accounts", fields: [field("search", "Name or email", true), choice("userType", "Account type", ["buyer", "dealer", "admin", "p2p_seller"], true)],
     makeRequest: (values) => ({ path: query("/api/admin/users", values) }),

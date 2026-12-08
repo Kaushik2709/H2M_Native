@@ -2,6 +2,7 @@
   "expo": {
     "name": "H2M_native",
     "slug": "H2M_native",
+    "owner": "kaushik2005",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
@@ -51,7 +52,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "3756edc3-eab4-4185-a263-79fdbb57ca43"
+        "projectId": "bf55eba2-89f5-4d33-b95d-b77467254346"
       }
     }
   }

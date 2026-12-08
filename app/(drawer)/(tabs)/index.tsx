@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { openChatEntry } from "@/utils/chat-entry";
 import { Keyboard, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
@@ -40,6 +41,7 @@ export default function HomeScreen() {
   const cardWidth = (Math.min(Market.maxWidth, availableWidth) - gutter * 2 - (columns - 1) * 16) / columns;
   const listingLimit = wide ? DESKTOP_LIMIT : MOBILE_LIMIT;
   const stackFilters = !wide && (availableWidth < 300 || fontScale > 1.35);
+  const stackHelpActions = availableWidth - gutter * 2 < 292 || fontScale > 1.25;
   const showHeroPhoto = availableWidth >= 350 && fontScale <= 1.35;
 
   const [chosenType, setChosenType] = useState<VehicleType>();
@@ -265,6 +267,32 @@ export default function HomeScreen() {
         </View>
       </View>
 
+      <View style={[styles.helpActions, stackHelpActions && styles.stackedHelpActions]}>
+        <NativePressable
+          accessibilityRole="button"
+          accessibilityLabel="Ask the buyer agent"
+          onPress={() => void openChatEntry(router.push, "buy")}
+          style={({ pressed }) => [
+            styles.helpAction, !stackHelpActions && styles.helpActionColumn, styles.buyerHelpAction, pressed && styles.pressedHelpAction,
+          ]}
+        >
+          <Ionicons aria-hidden allowFontScaling={false} name="sparkles-outline" size={17} color={Market.green} />
+          <Text style={[styles.helpActionText, styles.buyerHelpText]}>Ask buyer agent</Text>
+        </NativePressable>
+        <NativePressable
+          accessibilityRole="button"
+          accessibilityLabel="How Hand2Mart works"
+          onPress={() => router.push("/agents")}
+          style={({ pressed }) => [
+            styles.helpAction, stackHelpActions ? styles.helpActionDividerTop : styles.helpActionColumn,
+            !stackHelpActions && styles.helpActionDividerStart, pressed && styles.pressedHelpAction,
+          ]}
+        >
+          <Ionicons aria-hidden allowFontScaling={false} name="information-circle-outline" size={17} color={Market.green} />
+          <Text style={styles.helpActionText}>How it works</Text>
+        </NativePressable>
+      </View>
+
       <View style={{ marginTop: wide ? 34 : 16 }}>
         <View style={[styles.sectionHeading, stackFilters && styles.stackedHeading]}>
           <View style={{ flexShrink: 1 }}>
@@ -374,6 +402,16 @@ const styles = StyleSheet.create({
   submit: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 18, backgroundColor: Market.forest, borderRadius: 10 },
   mobileSearchInput: { fontSize: 16, paddingRight: 0 },
   mobileSubmit: { width: 44, height: 44, marginRight: 2, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 8, backgroundColor: Market.forest },
+  helpActions: { marginTop: 10, width: "100%", maxWidth: 428, flexDirection: "row", borderWidth: 1, borderColor: Market.line, borderRadius: 12, overflow: "hidden", backgroundColor: Market.surface },
+  stackedHelpActions: { flexDirection: "column" },
+  helpAction: { minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingHorizontal: 10, paddingVertical: 8 },
+  helpActionColumn: { flex: 1, minWidth: 0 },
+  buyerHelpAction: { backgroundColor: Market.light },
+  helpActionDividerStart: { borderStartWidth: 1, borderColor: Market.line },
+  helpActionDividerTop: { borderTopWidth: 1, borderColor: Market.line },
+  pressedHelpAction: { backgroundColor: Market.line },
+  helpActionText: { flexShrink: 1, color: Market.ink, fontSize: 13, fontWeight: "600", textAlign: "center" },
+  buyerHelpText: { color: Market.forest, fontWeight: "700" },
   stackedHeading: { flexDirection: "column", alignItems: "flex-start", gap: 0 },
   sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 14 },
   sectionTitle: { color: Market.ink, fontWeight: "800", letterSpacing: -0.9 },

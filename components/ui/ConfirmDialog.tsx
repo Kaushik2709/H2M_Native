@@ -12,6 +12,7 @@ export interface ConfirmDialogProps {
   destructive?: boolean;
   loading?: boolean;
   confirmDisabled?: boolean;
+  dismissOnBackdrop?: boolean;
   children?: React.ReactNode;
   onConfirm: () => void;
   onCancel: () => void;
@@ -26,14 +27,16 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   destructive = false,
   loading = false,
   confirmDisabled,
+  dismissOnBackdrop = true,
   children,
   onConfirm,
   onCancel,
 }) => {
+  const dismiss = () => { if (dismissOnBackdrop && !loading) onCancel(); };
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={dismiss}>
       <Pressable
-        onPress={onCancel}
+        onPress={dismiss}
         className="flex-1 bg-slate-950/60 items-center justify-center px-6"
       >
         <Pressable

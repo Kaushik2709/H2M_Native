@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Linking, ScrollView, Text, TextInput } from "react-native";
+import { openChatEntry } from "@/utils/chat-entry";
+import { ScrollView, Text, TextInput } from "react-native";
 import { useRouter } from "expo-router";
 import { Button } from "@/components/ui/Button";
 import { requestRoute } from "@/services/route-request";
@@ -25,17 +26,7 @@ export default function AgentNetworkScreen() {
     if (result.success) setSubmitted(true);
     else setError(result.error || "Could not submit your interest.");
   };
-  const continueOnboarding = async () => {
-    const text = "I want to join the Hand2Mart agent network. What are the next steps?";
-    const number = process.env.EXPO_PUBLIC_AGENT_WHATSAPP_NUMBER?.replace(/\D/g, "");
-    if (number) {
-      try {
-        await Linking.openURL(`https://wa.me/${number}?text=${encodeURIComponent(text)}`);
-        return;
-      } catch { setError("Could not open WhatsApp. Continue in the Assistant instead."); }
-    }
-    router.push({ pathname: "/Assistant", params: { prefill: text } });
-  };
+  const continueOnboarding = () => openChatEntry(router.push, "I want to join the Hand2Mart agent network. What are the next steps?");
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, gap: 12, maxWidth: 620, width: "100%", alignSelf: "center" }}>
       <Text accessibilityRole="header" className="text-2xl font-bold text-slate-950">Join the agent network</Text>

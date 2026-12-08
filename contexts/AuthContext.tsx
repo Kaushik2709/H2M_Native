@@ -1,6 +1,7 @@
 import React, {
   createContext,
   useContext,
+  useCallback,
   useState,
   useEffect,
   ReactNode,
@@ -19,7 +20,9 @@ interface AuthContextType {
   signOut: () => Promise<void>;
   refreshUser: () => Promise<void>;
   isImpersonating: boolean;
-  startSupportSession: (id: string) => Promise<ApiResponse<User>>;
+  supportNavigation: "target" | "admin" | "expired" | null;
+  clearSupportNavigation: () => void;
+  startSupportSession: (id: string, target?: User) => Promise<ApiResponse<User>>;
   endSupportSession: () => Promise<ApiResponse<User>>;
 }
 
@@ -40,10 +43,13 @@ interface AuthProviderProps {
 export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [supportNavigation, setSupportNavigation] = useState<AuthContextType["supportNavigation"]>(null);
+  const clearSupportNavigation = useCallback(() => setSupportNavigation(null), []);
 
   useEffect(() => {
-    const unsubscribe = authService.onAuthStateInvalidated(() => {
-      setUser(null);
+    const unsubscribe = authService.onAuthStateInvalidated((event) => {
+      setUser(authService.getUser());
+      if (event === "support_expired") setSupportNavigation("expired");
     });
 
     const initializeAuth = async () => {
@@ -109,25 +115,31 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const refreshUser = async (): Promise<void> => {
+  const refreshUser = useCallback(async (): Promise<void> => {
     try {
       const profileResponse = await authService.getProfile();
-      if (profileResponse.success && profileResponse.data) {
+      if (profileResponse.success && profileResponse.data && authService.getUser() === profileResponse.data) {
         setUser(profileResponse.data);
       }
     } catch (error) {
       console.error("Error refreshing user:", error);
     }
-  };
+  }, []);
 
-  const startSupportSession = async (id: string) => {
-    const result = await authService.startSupportSession(id);
-    if (result.success && result.data) setUser(result.data);
+  const startSupportSession = async (id: string, target?: User) => {
+    const result = await authService.startSupportSession(id, target);
+    if (result.success && result.data) {
+      setUser(result.data);
+      setSupportNavigation("target");
+    }
     return result;
   };
   const endSupportSession = async () => {
     const result = await authService.endSupportSession();
-    if (result.success && result.data) setUser(result.data);
+    if (result.success && result.data) {
+      setUser(result.data);
+      setSupportNavigation("admin");
+    }
     return result;
   };
 
@@ -145,6 +157,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         signOut,
         refreshUser,
         isImpersonating: authService.isImpersonating(),
+        supportNavigation,
+        clearSupportNavigation,
         startSupportSession,
         endSupportSession,
       }}

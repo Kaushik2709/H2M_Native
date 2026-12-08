@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useChatRealtime } from "@/contexts/ChatRealtimeContext";
 import { AppState, Keyboard, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Link, useNavigation, usePathname, useRouter } from "expo-router";
 import { Tabs, type BottomTabBarProps } from "expo-router/js-tabs";
@@ -109,6 +110,7 @@ function HeaderIcon({
 }
 
 function MarketplaceHeader({ wide, unreadCount }: { wide: boolean; unreadCount: number }) {
+  const { unread } = useChatRealtime();
   const router = useRouter();
   const navigation = useNavigation();
   const pathname = usePathname();
@@ -158,7 +160,7 @@ function MarketplaceHeader({ wide, unreadCount }: { wide: boolean; unreadCount: 
           </View>
         ) : null}
         <View style={[styles.headerActions, !wide && styles.mobileHeaderActions, stacked && { alignSelf: "flex-end" }]}>
-          <HeaderIcon label="Messages" icon="chatbubble-ellipses-outline" active={pathname === "/Messages"} onPress={() => router.navigate("/Messages")} />
+          <HeaderIcon label="Messages" icon="chatbubble-ellipses-outline" badge={Object.keys(unread).length} active={pathname === "/chat"} onPress={() => router.navigate({ pathname: "/chat", params: { mode: "inbox" } })} />
           <HeaderIcon label="Saved wishlist" icon="heart-outline" active={pathname === "/Favorites"} onPress={() => router.navigate("/Favorites")} />
           <HeaderIcon label="Notifications" icon="notifications-outline" badge={unreadCount} active={pathname === "/Notifications"} onPress={() => router.navigate("/Notifications")} />
           {wide ? (

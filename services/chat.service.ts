@@ -1,121 +1,50 @@
 import { randomUUID } from "expo-crypto";
 import type { ChatAttachment } from "./chat-attachments.service";
-import { authService } from "./auth.service";
 import type { ApiResponse, ChatMessage, ChatThread } from "../types";
+import { requestRoute } from "./route-request";
+import { assistantService } from "./assistant.service";
 
 export type { ChatThread, ChatMessage, ApiResponse };
 
-const makeRequest = async (
-  endpoint: string,
-  options: RequestInit = {}
-): Promise<Response> => {
-  return authService.makeAuthenticatedRequest(endpoint, options);
-};
-
 export const chatService = {
-  getSessions: async (intentClass = "all"): Promise<ApiResponse<ChatThread[]>> => {
-    try {
-      const response = await makeRequest(
-        `/api/chat/sessions?class=${encodeURIComponent(intentClass)}`
-      );
-      return await response.json();
-    } catch (error: any) {
-      return {
-        success: false,
-        error: error?.message || "Failed to load conversations",
-      };
-    }
+  getSessions(intentClass = "all") {
+    const query = intentClass === "all" ? "" : `?class=${encodeURIComponent(intentClass)}`;
+    return requestRoute<ChatThread[]>({ path: `/api/chat/sessions${query}`, timeoutMs: 20_000 });
   },
 
-  async getDealerInbox(): Promise<ApiResponse<ChatThread[]>> {
-    try {
-      return await (await makeRequest("/api/chat/inbox/dealer")).json();
-    } catch {
-      return { success: false, error: "Failed to load the dealer inbox." };
-    }
+  getDealerInbox() {
+    return requestRoute<ChatThread[]>({ path: "/api/chat/inbox/dealer", timeoutMs: 20_000 });
   },
 
-  async getUnread(): Promise<ApiResponse<{ threadId: string; unreadCount: number }[]>> {
-    try {
-      return await (await makeRequest("/api/chat/unread")).json();
-    } catch {
-      return { success: false, error: "Failed to load unread messages." };
-    }
+  getUnread() {
+    return requestRoute<{ threadId: string; unreadCount: number; neverOpened?: boolean; lastMessageAt?: string }[]>({
+      path: "/api/chat/unread", timeoutMs: 20_000,
+    });
   },
 
-  getSession: async (threadId: string): Promise<ApiResponse<ChatThread>> => {
-    try {
-      const response = await makeRequest(`/api/chat/sessions/${threadId}`);
-      return await response.json();
-    } catch (error: any) {
-      return {
-        success: false,
-        error: error?.message || "Failed to load conversation",
-      };
-    }
+  getSession(threadId: string) {
+    return assistantService.loadSession(threadId);
   },
 
-  connectDealer: async (
-    listingId: string,
-    text?: string
-  ): Promise<
-    ApiResponse<{
-      threadId: string;
-      dealerThreadId?: string;
-      listingId: string;
-      dealer?: { name: string };
-      reused?: boolean;
-      message?: ChatMessage;
-    }>
-  > => {
-    try {
-      const response = await makeRequest("/api/chat/connect-dealer", {
-        method: "POST",
-        body: JSON.stringify({ listing_id: listingId, text }),
-      });
-      return await response.json();
-    } catch (error: any) {
-      return {
-        success: false,
-        error: error?.message || "Failed to connect with dealer",
-      };
-    }
+  connectDealer(listingId: string, text?: string, messageId?: string) {
+    return requestRoute<{
+      threadId: string; dealerThreadId?: string; listingId: string; dealer?: { name: string }; reused?: boolean; message?: ChatMessage;
+    }>({
+      path: "/api/chat/connect-dealer", method: "POST", timeoutMs: 25_000,
+      body: { listing_id: listingId, text, message_id: messageId },
+    });
   },
 
-  sendDirectMessage: async (
-    threadId: string,
-    text: string,
-    messageId = randomUUID(),
-    attachment?: ChatAttachment
-  ): Promise<ApiResponse<ChatMessage>> => {
-    try {
-      const response = await makeRequest(`/api/chat/sessions/${threadId}/direct-messages`, {
-        method: "POST",
-        body: JSON.stringify({
-          text,
-          type: attachment?.type || "text",
-          media_url: attachment?.media_url,
-          message_id: messageId,
-        }),
-      });
-      return await response.json();
-    } catch (error: any) {
-      return {
-        success: false,
-        error: error?.message || "Failed to send message",
-      };
-    }
+  sendDirectMessage(threadId: string, text: string, messageId = randomUUID(), attachment?: ChatAttachment) {
+    return requestRoute<ChatMessage>({
+      path: `/api/chat/sessions/${encodeURIComponent(threadId)}/direct-messages`, method: "POST", timeoutMs: 25_000,
+      body: { text, type: attachment?.type || "text", media_url: attachment?.media_url, message_id: messageId },
+    });
   },
 
-  markRead: async (threadId: string, upTo?: string): Promise<ApiResponse<any>> => {
-    try {
-      const response = await makeRequest(`/api/chat/sessions/${threadId}/read`, {
-        method: "POST",
-        body: JSON.stringify({ upTo }),
-      });
-      return await response.json();
-    } catch (error: any) {
-      return { success: false, error: error?.message || "Failed to mark read" };
-    }
+  markRead(threadId: string, upTo?: string) {
+    return requestRoute<{ threadId: string; lastReadAt: string }>({
+      path: `/api/chat/sessions/${encodeURIComponent(threadId)}/read`, method: "POST", timeoutMs: 20_000, body: { upTo },
+    });
   },
 };

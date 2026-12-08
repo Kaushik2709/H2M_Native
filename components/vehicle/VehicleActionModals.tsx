@@ -325,6 +325,7 @@ export const WriteReviewModal: React.FC<{
   const [cons, setCons] = useState("");
   const [title, setTitle] = useState("");
   const [reviewText, setReviewText] = useState("");
+  const [usageType, setUsageType] = useState<"mixed" | "city" | "highway">("mixed");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async () => {
@@ -345,6 +346,7 @@ export const WriteReviewModal: React.FC<{
         transactionId,
         title: title.trim() || undefined,
         reviewText: reviewText.trim(),
+        usageType,
         ...scores,
         pros: pros.split("\n").map((line) => line.trim()).filter(Boolean),
         cons: cons.split("\n").map((line) => line.trim()).filter(Boolean),
@@ -353,6 +355,7 @@ export const WriteReviewModal: React.FC<{
         showToast("Review submitted", "Thank you for sharing your experience.", "success");
         setTitle("");
         setReviewText("");
+        setUsageType("mixed");
         setDetails({});
         setPros("");
         setCons("");
@@ -411,6 +414,12 @@ export const WriteReviewModal: React.FC<{
           />
 
           <ScrollView style={{ maxHeight: 190 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 8, paddingBottom: 12 }}>
+            <Text className="font-semibold">Usage type</Text>
+            <View className="flex-row flex-wrap gap-2">
+              {(["mixed", "city", "highway"] as const).map((use) => <Button key={use}
+                title={use === "mixed" ? "Mixed" : use === "city" ? "City" : "Highway"} size="sm"
+                variant={usageType === use ? "primary" : "secondary"} onPress={() => setUsageType(use)} />)}
+            </View>
             {ownerReviewFields.map(([key, label]) => <TextInput key={key} accessibilityLabel={label} placeholder={label} keyboardType="number-pad" value={details[key] || ""} onChangeText={(value) => setDetails((current) => ({ ...current, [key]: value }))} className="rounded-xl border border-slate-200 p-3" />)}
             <TextInput accessibilityLabel="Pros" placeholder="Pros, one per line" multiline value={pros} onChangeText={setPros} className="rounded-xl border border-slate-200 p-3" />
             <TextInput accessibilityLabel="Cons" placeholder="Cons, one per line" multiline value={cons} onChangeText={setCons} className="rounded-xl border border-slate-200 p-3" />

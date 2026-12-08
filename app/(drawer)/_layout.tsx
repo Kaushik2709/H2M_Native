@@ -15,11 +15,11 @@ const links = [
   { title: "Sell a vehicle", icon: "add-circle-outline", href: "/Sell" },
   { title: "Bookings", icon: "calendar-outline", href: "/Bookings" },
   { title: "Saved vehicles", icon: "heart-outline", href: "/Favorites" },
-  { title: "Messages", icon: "chatbubbles-outline", href: "/Messages" },
+  { title: "Chat", icon: "chatbubbles-outline", href: "/chat" },
   { title: "Notifications", icon: "notifications-outline", href: "/Notifications" },
   { title: "Profile", icon: "person-outline", href: "/Profile" },
   { title: "Assistant", icon: "sparkles-outline", href: "/Assistant" },
-  { title: "Agent network", icon: "people-outline", href: "/AgentNetwork" },
+  { title: "Agent network", icon: "people-outline", href: "/agents" },
   { title: "Help and support", icon: "help-circle-outline", href: "/Help" },
   { title: "Tools", icon: "grid-outline", href: "/Tools" },
 ] as const;

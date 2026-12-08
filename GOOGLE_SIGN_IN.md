@@ -1,5 +1,15 @@
 # Google sign-in configuration
 
+## Expo web preview with the production API
+
+The live API uses `https://api.hand2mart.com/api/auth/google/callback` as its Google callback. After Google consent, the backend sends the browser to `/auth/callback` on the approved preview origin. The preview exchanges the one-time code with the same live API.
+
+1. Deploy the backend version that reads `FRONTEND_ORIGINS` for both OAuth and CORS. Add `http://localhost:8081` to that comma-separated setting in the production backend environment, preserving any existing entries, and restart the API. For a hosted preview, use its exact HTTPS origin instead.
+2. Set `EXPO_PUBLIC_API_BASE=https://api.hand2mart.com` in `Native_Main/.env.development.local`.
+3. Run `npx expo start --web --port 8081 --clear` from `Native_Main`. Open `http://localhost:8081/Profile` and select **Continue with Google**. Use the same hostname and port you allowed on the backend.
+
+Keep the API callback registered on the Google OAuth web client. The preview URL belongs in the backend's `FRONTEND_ORIGINS` setting. Remove temporary preview origins from the deployed setting when testing is finished.
+
 ## Current local web preview
 
 The temporary sign-in setup sends the browser back to the Expo web preview at `http://localhost:8081`.
@@ -52,5 +62,5 @@ Before testing, check `http://localhost:3001/api/health`. The response should in
 - **App sign-in and code exchange** [`services/auth.service.ts`](services/auth.service.ts) and [`app/auth/callback.tsx`](app/auth/callback.tsx).
 - **API origin** [`config/api.ts`](config/api.ts). It reads `EXPO_PUBLIC_API_BASE` on web and also supports `EXPO_PUBLIC_NATIVE_API_BASE` on mobile.
 - **Backend return origin and callback** [`auth.routes.ts`](../H2M-MVP-1-backend/src/routes/auth.routes.ts) and [`auth.controller.ts`](../H2M-MVP-1-backend/src/controllers/auth.controller.ts).
-- **Hosted previews** Allow the exact preview origin in the backend's OAuth return settings (`FRONTEND_URL` or `FRONTEND_ORIGINS`) and in its [CORS settings](../H2M-MVP-1-backend/src/app.ts). Keep the Google-authorized callback on the backend.
+- **Hosted previews** Add the exact HTTPS origin to `FRONTEND_ORIGINS` to allow both the OAuth return and CORS. Keep the Google-authorized callback on the backend.
 - **Native apps** Installed Android and iOS builds use `h2mnative://auth/callback` to return to the app. This is separate from the web preview return URL.

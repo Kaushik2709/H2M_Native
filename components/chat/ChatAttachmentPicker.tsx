@@ -5,6 +5,7 @@ import { NativePressable } from "@/components/ui/NativePressable";
 
 type Props = {
   fileName?: string;
+  label?: string;
   error: string;
   disabled: boolean;
   picking: boolean;
@@ -12,15 +13,15 @@ type Props = {
   onRemove: () => void;
 };
 
-export function ChatAttachmentPicker({ fileName, error, disabled, picking, onPick, onRemove }: Props) {
+export function ChatAttachmentPicker({ fileName, label = "Attach photo or PDF", error, disabled, picking, onPick, onRemove }: Props) {
   return (
     <View style={styles.container}>
-      <NativePressable accessibilityRole="button" accessibilityLabel="Attach photo or PDF"
+      <NativePressable accessibilityRole="button" accessibilityLabel={label}
         disabled={disabled || picking} onPress={onPick}
         style={({ pressed }) => [styles.pick, (pressed || disabled || picking) && styles.dim]}
       >
         <Ionicons aria-hidden name="attach-outline" color={Market.green} size={19} />
-        <Text style={styles.label}>{picking ? "Selecting…" : "Attach photo or PDF"}</Text>
+        <Text style={styles.label}>{picking ? "Selecting…" : label}</Text>
       </NativePressable>
       {fileName ? (
         <View style={styles.file}>

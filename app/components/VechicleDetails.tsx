@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { chatEntry } from "@/utils/chat-entry";
 import {
   useWindowDimensions,
   Linking,
@@ -8,6 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import * as Location from "expo-location";
@@ -17,18 +19,21 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { vehicleService } from "@/services/vehicle.service";
 import { bookingService } from "@/services/booking.service";
 import { paymentService, type PaymentConfig } from "@/services/payment.service";
-import { chatService } from "@/services/chat.service";
+import { inspectionService } from "@/services/inspection.service";
 import { reviewService } from "@/services/review.service";
 import { useAuth } from "@/contexts/AuthContext";
 import { useWishlist } from "@/contexts/WishlistContext";
 import { useToast } from "@/components/ui/ToastBanner";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Badge } from "@/components/ui/Badge";
+import { VehicleColors, VehicleImages, VehicleRegistrationDetails, VehicleVariants, VehicleVideos } from "@/components/vehicle/VehicleAdditionalDetails";
+import { VehicleDealerDistance } from "@/components/vehicle/VehicleDealerDistance";
+import { VehicleFacts, VehicleOverviewSpecs, VehicleSpecifications } from "@/components/vehicle/VehicleSpecifications";
+import { InspectionBooking } from "@/components/vehicle/InspectionBooking";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import {
   AnimatedProgressBar,
-  AnimatedSegmentedControl,
   ScalePressable,
   ShimmerBlock,
 } from "@/components/motion/MotionPrimitives";
@@ -40,7 +45,6 @@ import {
 import type { ExpertReview, Vehicle, VehicleReview, VehicleSpec } from "@/types";
 import {
   formatINR,
-  formatKilometers,
   formatShortDate,
   triggerHaptic,
 } from "@/utils/formatters";
@@ -51,22 +55,23 @@ import { NativePressable } from "@/components/ui/NativePressable";
 
 const TABS = [
   { value: "overview", label: "Overview" },
-  { value: "specs", label: "Specs" },
-  { value: "features", label: "Features" },
+  { value: "specs", label: "Specs & Features" },
+  { value: "variants", label: "Variants" },
+  { value: "images", label: "Images" },
+  { value: "colors", label: "Colors" },
+  { value: "videos", label: "Videos" },
   { value: "reviews", label: "Reviews" },
 ] as const;
 
 type DetailTab = (typeof TABS)[number]["value"];
 
-const formatLabel = (raw: string) =>
-  raw
-    .replace(/([A-Z])/g, " $1")
-    .replace(/[_-]/g, " ")
-    .trim()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-
 export default function VechicleDetails() {
-  const { id } = useLocalSearchParams<{ id?: string }>();
+  const { id, inspect } = useLocalSearchParams<{ id?: string; inspect?: string }>();
+  const listingId = typeof id === "string" ? id : undefined;
+  return <VehicleDetailScreen key={listingId} id={listingId} inspect={inspect === "1"} />;
+}
+
+function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean }) {
   const router = useRouter();
   const { isAuthenticated, user } = useAuth();
   const { width: windowWidth } = useWindowDimensions();
@@ -74,6 +79,8 @@ export default function VechicleDetails() {
   const { showToast } = useToast();
 
   const detailRequest = useRef(0);
+  const listingScroll = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const inspectionFocused = useRef(false);
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [spec, setSpec] = useState<VehicleSpec | null>(null);
   const [similarOffers, setSimilarOffers] = useState<Vehicle[]>([]);
@@ -81,62 +88,62 @@ export default function VechicleDetails() {
   const [reviews, setReviews] = useState<VehicleReview[]>([]);
   const [expertReview, setExpertReview] = useState<ExpertReview | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
 
   // EMI state
   const [emiAmount, setEmiAmount] = useState(0);
-  const [interestRate, setInterestRate] = useState(9.5);
+  const [interestRate, setInterestRate] = useState(8.9);
   const [tenureYears, setTenureYears] = useState(5);
 
   // Modals
   const [bookingIntent, setBookingIntent] = useState<"book" | "place_order" | null>(null);
   const [paymentConfig, setPaymentConfig] = useState<PaymentConfig | null>(null);
+  const [inspectionAvailable, setInspectionAvailable] = useState(false);
   const [bookNowLoading, setBookNowLoading] = useState(false);
   const [testDriveOpen, setTestDriveOpen] = useState(false);
   const [offerOpen, setOfferOpen] = useState(false);
   const [writeReviewOpen, setWriteReviewOpen] = useState(false);
-  const [connectingChat, setConnectingChat] = useState(false);
 
-  const loadVehicleData = useCallback(async () => {
+  useEffect(() => {
+    if (!id) return;
     const request = ++detailRequest.current;
-    setVehicle(null);
-    setSpec(null);
-    setReviews([]);
-    setExpertReview(null);
-    setLoading(true);
-    setError(null);
-    if (!id || typeof id !== "string") {
-      setError("No vehicle selected");
-      setLoading(false);
-      return;
-    }
-
     void vehicleService.getVehicleSpecification(id).then((result) => {
       if (request === detailRequest.current && result.success) setSpec(result.data?.specification || null);
     });
     void reviewService.getVehicleReviews(id).then((result) => {
       if (request === detailRequest.current && result.success && Array.isArray(result.data)) setReviews(result.data);
     });
-    void reviewService.getExpertReview(id).then((result) => {
-      if (request === detailRequest.current && result.success && result.data) setExpertReview(result.data);
+    void vehicleService.getVehicleById(id).then((response) => {
+      if (request !== detailRequest.current) return;
+      if (response.success && response.data) {
+        setVehicle(response.data);
+        setEmiAmount(Math.round(response.data.price * 0.8));
+        if (response.data.expertReviewId !== null || response.data.expertRating != null) {
+          void reviewService.getExpertReview(id).then((result) => {
+            if (request === detailRequest.current && result.success && result.data) setExpertReview(result.data);
+          });
+        }
+      } else {
+        setError(response.error || "Failed to load vehicle details.");
+      }
+      setLoading(false);
     });
-
-    const response = await vehicleService.getVehicleById(id);
-    if (request !== detailRequest.current) return;
-    if (response.success && response.data) {
-      setVehicle(response.data);
-      setEmiAmount(Math.round(response.data.price * 0.8));
-    } else {
-      setError(response.error || "Failed to load vehicle details.");
-    }
-    setLoading(false);
-  }, [id]);
-
-  useEffect(() => {
-    void loadVehicleData();
     return () => { detailRequest.current += 1; };
-  }, [loadVehicleData]);
+  }, [id, refresh]);
+
+  const reloadVehicleData = () => {
+    setVehicle(null);
+    setSpec(null);
+    setSimilarOffers([]);
+    setInspectionAvailable(false);
+    setReviews([]);
+    setExpertReview(null);
+    setLoading(true);
+    setError(null);
+    setRefresh((previous) => previous + 1);
+  };
 
   useEffect(() => {
     let active = true;
@@ -151,17 +158,29 @@ export default function VechicleDetails() {
   const ownerView = !!user && vehicle?.ownerId === user.id;
   const unavailable = ownerView || vehicle?.saleStatus === "sold" || vehicle?.saleStatus === "withdrawn" ||
     (vehicle?.listingStatus != null && vehicle.listingStatus !== "live");
+  const dealerId = vehicle?.dealer?.id || vehicle?.dealerId;
+  const availableListingId = unavailable ? undefined : vehicle?.id;
+  const inspectionVehicleId = dealerId ? availableListingId : undefined;
+
   useEffect(() => {
-    if (!id || unavailable) return;
+    if (!inspectionVehicleId) return;
     let active = true;
-    setSimilarOffers([]);
-    void vehicleService.getVehicleOffers(id).then((response) => {
+    void inspectionService.options(inspectionVehicleId).then((result) => {
+      if (active && result.success) setInspectionAvailable(Boolean(result.data?.providers?.length));
+    });
+    return () => { active = false; };
+  }, [inspectionVehicleId]);
+
+  useEffect(() => {
+    if (!availableListingId) return;
+    let active = true;
+    void vehicleService.getVehicleOffers(availableListingId).then((response) => {
       if (active && response.success && Array.isArray(response.data)) {
-        setSimilarOffers(response.data.filter((offer) => offer.id !== id).slice(0, 4));
+        setSimilarOffers(response.data.filter((offer) => offer.id !== availableListingId).slice(0, 4));
       }
     });
     return () => { active = false; };
-  }, [id, unavailable]);
+  }, [availableListingId]);
 
   const rankNearbyOffers = async () => {
     if (!id || locating) return;
@@ -190,7 +209,7 @@ export default function VechicleDetails() {
   };
 
   const shareListing = async (listing: Vehicle) => {
-    const url = `https://hand2mart.me/vehicles/${encodeURIComponent(listing.id)}`;
+    const url = `https://app.hand2mart.com/vehicles/${encodeURIComponent(listing.id)}`;
     try {
       if (Platform.OS !== "web") await Share.share({ message: `${listing.title} · ${url}` });
       else if (navigator.share) await navigator.share({ title: listing.title, url });
@@ -213,39 +232,6 @@ export default function VechicleDetails() {
 
   const galleryWidth = Math.min(windowWidth, 1080);
 
-  const featureGroups = useMemo(() => {
-    const raw = spec?.features || vehicle?.features;
-    if (!raw) return [] as { category: string; items: string[] }[];
-
-    if (Array.isArray(raw)) {
-      const cleaned = raw.map((x) => String(x).trim()).filter(Boolean);
-      return cleaned.length > 0 ? [{ category: "Highlights", items: cleaned }] : [];
-    }
-
-    if (typeof raw === "object") {
-      const groups: { category: string; items: string[] }[] = [];
-      const flatHighlights: string[] = [];
-
-      Object.entries(raw).forEach(([k, val]) => {
-        if (k === "source") return;
-        if (Array.isArray(val) && val.length > 0) {
-          groups.push({
-            category: formatLabel(k),
-            items: val.map((x) => String(x)),
-          });
-        } else if (val === true || val === "yes" || val === "true") {
-          flatHighlights.push(formatLabel(k));
-        }
-      });
-
-      if (flatHighlights.length > 0) {
-        groups.unshift({ category: "Included Features", items: flatHighlights });
-      }
-      return groups;
-    }
-    return [];
-  }, [spec?.features, vehicle?.features]);
-
   const monthlyEMI = useMemo(() => {
     const principal = Number(emiAmount) || 0;
     const monthlyRate = (Number(interestRate) || 0) / 1200;
@@ -260,32 +246,19 @@ export default function VechicleDetails() {
 
   const requireLogin = (actionName: string): boolean => {
     if (isAuthenticated) return true;
-    showToast("Sign in required", `Sign in from Profile to ${actionName}.`, "warning");
+    showToast("Sign in required", `Sign in to ${actionName}.`, "warning");
+    router.push("/auth");
     return false;
   };
 
-  const startConversation = async () => {
-    if (!vehicle || unavailable || connectingChat) return;
-    if (!isAuthenticated) {
-      showToast("Sign in to message the seller", "Use your buyer or dealer account, then return to this listing.", "info");
-      router.push("/(drawer)/(tabs)/Profile");
-      return;
-    }
-    setConnectingChat(true);
-    try {
-      const response = await chatService.connectDealer(vehicle.id);
-      if (response.success && response.data?.threadId) {
-        router.navigate({ pathname: "/(drawer)/(tabs)/Messages", params: { threadId: response.data.threadId } });
-      } else {
-        showToast("Could not open conversation", response.error || "Please try again.", "error");
-      }
-    } finally {
-      setConnectingChat(false);
-    }
+  const openListingChat = (dealer: boolean) => {
+    if (!vehicle || unavailable) return;
+    const text = dealer ? "I want to talk to the dealer about this " : "Tell me about this ";
+    router.push(chatEntry(text + vehicle.title, vehicle.id));
   };
 
   const handleToggleWishlist = async () => {
-    if (!vehicle) return;
+    if (!vehicle || !requireLogin("save this vehicle")) return;
     triggerHaptic("medium");
     const res = await toggleWishlist(vehicle.id);
     if (!res.ok) {
@@ -334,7 +307,7 @@ export default function VechicleDetails() {
     }
   };
 
-  if (loading) {
+  if (id && loading) {
     return (
       <SafeAreaView className="flex-1 bg-[#F6F7F3] p-4">
         <ShimmerBlock height={300} borderRadius={24} />
@@ -350,9 +323,9 @@ export default function VechicleDetails() {
         <EmptyState
           icon="car-sport-outline"
           title="Vehicle unavailable"
-          description={error || "We could not load this listing."}
+          description={id ? error || "We could not load this listing." : "No vehicle selected."}
           actionLabel={id ? "Retry" : undefined}
-          onAction={id ? () => void loadVehicleData() : undefined}
+          onAction={id ? reloadVehicleData : undefined}
         />
         <View className="mt-3 self-center">
           <Button title="Back to listings" variant="secondary" onPress={() => { if (router.canGoBack()) router.back(); else router.replace("/"); }} />
@@ -365,13 +338,15 @@ export default function VechicleDetails() {
   const displayTitle =
     vehicle.title || `${vehicle.year} ${vehicle.brand} ${vehicle.model}`.trim();
 
-  const locality = vehicle.city?.trim() || vehicle.location?.trim() || "India";
+  const locality = vehicle.location?.trim() || vehicle.city?.trim() || "India";
   const state = vehicle.state?.trim();
+  const viewDealer = () => { if (dealerId) router.push({ pathname: "/Dealers", params: { dealerId } }); };
+  const shareable = !vehicle.listingStatus || vehicle.listingStatus === "live";
   const showState = state && !locality.split(",").some((part) => part.trim().toLowerCase() === state.toLowerCase());
 
   return (
     <View style={styles.screen}>
-      <ScrollView style={styles.screen} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView ref={listingScroll} style={styles.screen} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <ListingGallery key={vehicle.id} images={vehicle.images} width={galleryWidth}>
           <SafeAreaView
             edges={["top"]}
@@ -388,6 +363,13 @@ export default function VechicleDetails() {
               </ScalePressable>
 
               <View className="flex-row items-center gap-2">
+                {shareable ? (
+                  <ScalePressable accessibilityRole="button" accessibilityLabel="Share this vehicle"
+                    onPress={() => void shareListing(vehicle)}
+                    className="w-11 h-11 rounded-full bg-white items-center justify-center" style={Shadows.sm}>
+                    <Ionicons name="share-social-outline" size={20} color="#0F172A" />
+                  </ScalePressable>
+                ) : null}
                 <ScalePressable
                   accessibilityLabel={saved ? "Remove from saved vehicles" : "Save vehicle"}
                   accessibilityState={{ selected: saved }}
@@ -430,6 +412,17 @@ export default function VechicleDetails() {
             <Text accessibilityRole="header" className="text-3xl font-extrabold text-slate-900 leading-tight tracking-tight">
               {displayTitle}
             </Text>
+            {ownerView && (vehicle.listingStatus === "draft" || vehicle.listingStatus === "rejected" || vehicle.listingStatus === "pending_approval") ? (
+              <View className="my-3 gap-2 rounded-xl bg-amber-50 p-3">
+                <Text className="font-bold text-amber-950">
+                  {vehicle.listingStatus === "pending_approval" ? "Awaiting approval" : vehicle.listingStatus === "rejected" ? "Correction requested" : "Private draft"}
+                </Text>
+                <Text className="text-amber-950">{vehicle.rejectionReason || "This listing will appear in the catalog after approval."}</Text>
+                {user?.userType === "dealer" && vehicle.listingStatus !== "pending_approval" ? (
+                  <Button title="Fix and submit" size="sm" variant="secondary" onPress={() => router.push({ pathname: "/dealer", params: { fix: vehicle.id } })} />
+                ) : null}
+              </View>
+            ) : null}
             <View className="flex-row items-center gap-1.5 mt-1.5">
               <Ionicons name="location-outline" size={14} color="#64748B" />
               <Text className="text-xs font-semibold text-slate-500">
@@ -456,11 +449,19 @@ export default function VechicleDetails() {
               </View>
             </View>
 
+            {typeof vehicle.viewsCount === "number" && vehicle.viewsCount > 0 ? (
+              <Text className="text-xs text-slate-500 mt-3">
+                {vehicle.viewsCount.toLocaleString("en-IN")} {vehicle.viewsCount === 1 ? "listing view" : "listing views"}
+              </Text>
+            ) : null}
+
+            <View className="mt-4"><VehicleFacts vehicle={vehicle} /></View>
+
             <View style={styles.quickActions}>
               {!unavailable && vehicle.testDriveAvailable === true && (vehicle.dealerId || vehicle.dealer?.id) ? (
                 <NativePressable
                   accessibilityRole="button"
-                  accessibilityLabel="Test Drive"
+                  accessibilityLabel="Schedule test drive"
                   onPress={() => {
                     if (requireLogin("schedule a test drive")) setTestDriveOpen(true);
                   }}
@@ -484,24 +485,36 @@ export default function VechicleDetails() {
                 <Text style={[styles.quickActionLabel, styles.offerLabel]}>Make Offer</Text>
               </NativePressable>
             </View>
+            {!unavailable ? (
+              <View className="mt-3"><Button title={vehicle.vehicleType === "bike" ? "Ask about this bike" : "Ask about this car"} variant="secondary"
+                onPress={() => openListingChat(false)} /></View>
+            ) : null}
           </View>
         </View>
 
-        {/* Segmented Tabs */}
+        <VehicleRegistrationDetails vehicle={vehicle} />
+
+        {/* Vehicle information */}
         <View style={styles.section}>
-          <AnimatedSegmentedControl
-            value={activeTab}
-            onChange={setActiveTab}
-            options={TABS.map((t) => ({
-              value: t.value,
-              label: t.label,
-              badge: t.value === "reviews" ? reviews.length : undefined,
-            }))}
-          />
+          <View accessibilityRole="tablist" className="flex-row flex-wrap gap-1.5">
+            {TABS.map(({ value, label }) => {
+              const selected = activeTab === value;
+              return (
+                <NativePressable key={value} accessibilityRole="tab" accessibilityState={{ selected }} aria-selected={selected}
+                  onPress={() => setActiveTab(value)}
+                  className={`min-h-[44px] justify-center rounded-xl px-3 ${selected ? "bg-market-forest" : "bg-market-light"}`}>
+                  <Text className={`text-sm font-semibold ${selected ? "text-white" : "text-market-ink"}`}>
+                    {label}{value === "reviews" && reviews.length > 0 ? ` (${reviews.length})` : ""}
+                  </Text>
+                </NativePressable>
+              );
+            })}
+          </View>
 
           <View className="bg-white rounded-3xl p-5 mt-3 border border-slate-100" style={Shadows.sm}>
             {activeTab === "overview" ? (
               <View className="gap-4">
+                <VehicleOverviewSpecs vehicle={vehicle} spec={spec} />
                 <View>
                   <Text className="text-base font-extrabold text-slate-900">
                     About this vehicle
@@ -548,161 +561,14 @@ export default function VechicleDetails() {
                   </View>
                 ) : null}
 
-                {/* Registration & Ownership */}
-                {vehicle.registration ? (
-                  <View className="bg-slate-50 rounded-2xl p-4 border border-slate-100">
-                    <Text className="text-xs font-extrabold text-slate-900 tracking-wider uppercase mb-3">
-                      Registration & History
-                    </Text>
-                    <View className="gap-2">
-                      <View className="flex-row justify-between">
-                        <Text className="text-xs text-slate-500">Registration</Text>
-                        <Text className="text-xs font-bold text-slate-900">
-                          {vehicle.registration.registrationNumberMasked ||
-                            vehicle.registration.registrationState ||
-                            "—"}
-                        </Text>
-                      </View>
-                      <View className="flex-row justify-between">
-                        <Text className="text-xs text-slate-500">Owners</Text>
-                        <Text className="text-xs font-bold text-slate-900">
-                          {vehicle.registration.numberOfOwners ?? vehicle.numberOfOwners ?? "Not provided"}
-                        </Text>
-                      </View>
-                      <View className="flex-row justify-between">
-                        <Text className="text-xs text-slate-500">Insurance</Text>
-                        <Text className="text-xs font-bold text-slate-900 capitalize">
-                          {vehicle.registration.insuranceType ||
-                            (vehicle.registration.insuranceActive ? "Active" : "Check with seller")}
-                        </Text>
-                      </View>
-                      <View className="flex-row justify-between">
-                        <Text className="text-xs text-slate-500">Accident / Flood</Text>
-                        <Text className="text-xs font-bold text-market-ink">
-                          {vehicle.registration.accidentHistory === true || vehicle.registration.floodDamage === true
-                            ? "Reported"
-                            : vehicle.registration.accidentHistory === false && vehicle.registration.floodDamage === false
-                              ? "None reported"
-                              : "Not provided"}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-                ) : null}
-
-                {/* Dealer Card */}
-                {vehicle.dealer || vehicle.dealershipName ? (
-                  <View className="bg-market-forest rounded-2xl p-4 flex-row items-center justify-between">
-                    <View className="flex-row items-center gap-3 flex-1">
-                      <View className="w-11 h-11 rounded-xl bg-market-green items-center justify-center">
-                        <Ionicons name="storefront" size={20} color="#FFFFFF" />
-                      </View>
-                      <View className="flex-1">
-                        <Text className="text-white font-extrabold text-sm" numberOfLines={1}>
-                          {vehicle.dealer?.dealershipName || vehicle.dealershipName}
-                        </Text>
-                        <Text className="text-slate-300 text-xs mt-0.5" numberOfLines={1}>
-                          {vehicle.dealer?.address || vehicle.city}
-                        </Text>
-                      </View>
-                    </View>
-                    {(vehicle.dealer?.rating || vehicle.dealerRating) ? (
-                      <View className="bg-white/15 px-2.5 py-1 rounded-full flex-row items-center gap-1">
-                        <Ionicons name="star" size={12} color="#FBBF24" />
-                        <Text className="text-white text-xs font-bold">
-                          {Number(vehicle.dealer?.rating || vehicle.dealerRating).toFixed(1)}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                ) : null}
               </View>
             ) : null}
 
-            {activeTab === "specs" ? (
-              <View className="gap-3">
-                <View className="flex-row flex-wrap justify-between gap-y-3">
-                  {[
-                    { label: "Year", value: String(vehicle.year || "—") },
-                    { label: "Odometer", value: formatKilometers(vehicle.kilometersDriven) },
-                    { label: "Fuel", value: String(vehicle.fuelType || "—").toUpperCase() },
-                    { label: "Transmission", value: String(vehicle.transmission || "—").toUpperCase() },
-                    { label: "Body Type", value: vehicle.bodyType || spec?.bodyType || "—" },
-                    { label: "Color", value: vehicle.color || "—" },
-                    {
-                      label: "Engine",
-                      value:
-                        vehicle.engineCc || spec?.engine?.displacement
-                          ? `${vehicle.engineCc || spec?.engine?.displacement} cc`
-                          : "—",
-                    },
-                    {
-                      label: "Mileage",
-                      value: vehicle.mileageKmpl ? `${vehicle.mileageKmpl} km/l` : "—",
-                    },
-                  ].map((item) => (
-                    <View
-                      key={item.label}
-                      className="w-[48.5%] bg-slate-50 border border-slate-100 rounded-2xl p-3.5"
-                    >
-                      <Text className="text-[10px] font-bold text-slate-400 tracking-wider uppercase">
-                        {item.label}
-                      </Text>
-                      <Text className="text-sm font-extrabold text-slate-900 mt-1" numberOfLines={1}>
-                        {item.value}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-
-                {spec?.engine?.maxPower || spec?.engine?.maxTorque ? (
-                  <View className="bg-blue-50 border border-blue-100 rounded-2xl p-4 mt-1">
-                    <Text className="text-[11px] font-extrabold text-blue-700 tracking-wider uppercase mb-2">
-                      Factory Spec Sheet
-                    </Text>
-                    {spec.engine.maxPower ? (
-                      <Text className="text-xs text-slate-700 font-semibold">
-                        Power: {spec.engine.maxPower}
-                      </Text>
-                    ) : null}
-                    {spec.engine.maxTorque ? (
-                      <Text className="text-xs text-slate-700 font-semibold mt-1">
-                        Torque: {spec.engine.maxTorque}
-                      </Text>
-                    ) : null}
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-
-            {activeTab === "features" ? (
-              <View className="gap-4">
-                {featureGroups.length === 0 ? (
-                  <Text className="text-sm text-slate-500">
-                    Detailed feature highlights are not listed for this vehicle yet.
-                  </Text>
-                ) : (
-                  featureGroups.map((group) => (
-                    <View key={group.category}>
-                      <Text className="text-xs font-extrabold text-slate-400 tracking-wider uppercase mb-2.5">
-                        {group.category}
-                      </Text>
-                      <View className="flex-row flex-wrap gap-2">
-                        {group.items.map((item) => (
-                          <View
-                            key={item}
-                            className="bg-slate-50 border border-slate-100 rounded-xl px-3 py-2 flex-row items-center gap-1.5"
-                          >
-                            <Ionicons name="checkmark-circle" size={14} color="#059669" />
-                            <Text className="text-xs font-semibold text-slate-800">{item}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    </View>
-                  ))
-                )}
-              </View>
-            ) : null}
+            {activeTab === "specs" ? <VehicleSpecifications vehicle={vehicle} spec={spec} /> : null}
+            {activeTab === "variants" ? <VehicleVariants vehicle={vehicle} spec={spec} /> : null}
+            {activeTab === "images" ? <VehicleImages vehicle={vehicle} /> : null}
+            {activeTab === "colors" ? <VehicleColors vehicle={vehicle} spec={spec} /> : null}
+            {activeTab === "videos" ? <VehicleVideos vehicle={vehicle} /> : null}
 
             {activeTab === "reviews" ? (
               <View className="gap-4">
@@ -799,10 +665,29 @@ export default function VechicleDetails() {
           </View>
         </View>
 
+        {vehicle.dealer && dealerId ? (
+          <VehicleDealerDistance key={`${vehicle.id}:${dealerId}`} dealer={vehicle.dealer} onViewDealer={viewDealer} />
+        ) : dealerId ? (
+          <View className="mx-4 mt-3 items-start"><Button title="View dealership" variant="secondary" onPress={viewDealer} /></View>
+        ) : null}
+        {inspectionVehicleId && (isAuthenticated || inspectionAvailable) ? (
+          <View onLayout={({ nativeEvent }) => {
+            if (!inspect || inspectionFocused.current) return;
+            inspectionFocused.current = true;
+            listingScroll.current?.scrollTo({ y: nativeEvent.layout.y, animated: false });
+          }}>
+          {isAuthenticated ? (
+          <InspectionBooking key={`${user?.id}:${inspectionVehicleId}`} vehicleId={inspectionVehicleId} available={inspectionAvailable} />
+          ) : (
+          <View className="mx-4 mt-4"><Button title="Sign in to book an inspection" variant="secondary"
+            onPress={() => requireLogin("book an inspection")} /></View>
+          )}
+          </View>
+        ) : null}
         {/* EMI Calculator */}
         <View style={styles.section}>
           <View className="bg-white rounded-3xl p-5 border border-slate-100" style={Shadows.sm}>
-            <Text className="text-lg font-black text-slate-900">EMI Estimator</Text>
+            <Text accessibilityRole="header" className="text-lg font-black text-slate-900">EMI Calculator</Text>
             <Text className="text-xs text-slate-500 mt-0.5">
               Adjust loan amount, interest rate, and tenure.
             </Text>
@@ -818,12 +703,13 @@ export default function VechicleDetails() {
                   >
                     <Text className="font-bold text-slate-900">-</Text>
                   </ScalePressable>
-                  <Text className="text-sm font-extrabold text-slate-900 min-w-[90px] text-center">
-                    {formatINR(emiAmount)}
-                  </Text>
+                  <TextInput accessibilityLabel="Loan amount in rupees" keyboardType="number-pad"
+                    value={emiAmount > 0 ? String(emiAmount) : ""} placeholder="0"
+                    onChangeText={(value) => setEmiAmount(Number(value.replace(/[^0-9]/g, "").slice(0, 9)))}
+                    className="text-sm font-extrabold text-slate-900 min-w-[90px] text-center bg-white rounded-md px-1 py-2" />
                   <ScalePressable
                     accessibilityLabel="Increase loan amount"
-                    onPress={() => setEmiAmount((v) => v + 50000)}
+                    onPress={() => setEmiAmount((v) => Math.min(999999999, v + 50000))}
                     className="w-11 h-11 rounded-full bg-white border border-slate-200 items-center justify-center"
                   >
                     <Text className="font-bold text-slate-900">+</Text>
@@ -873,7 +759,7 @@ export default function VechicleDetails() {
                   </Text>
                   <ScalePressable
                     accessibilityLabel="Increase tenure"
-                    onPress={() => setTenureYears((v) => Math.min(8, v + 1))}
+                    onPress={() => setTenureYears((v) => Math.min(7, v + 1))}
                     className="w-11 h-11 rounded-full bg-white border border-slate-200 items-center justify-center"
                   >
                     <Text className="font-bold text-slate-900">+</Text>
@@ -891,11 +777,14 @@ export default function VechicleDetails() {
           </View>
         </View>
         <View className="mx-4 mt-4 flex-row flex-wrap gap-2">
-          {(!vehicle.listingStatus || vehicle.listingStatus === "live") ? <Button title="Share listing" variant="secondary" onPress={() => void shareListing(vehicle)} /> : null}
-          <Button title="Ask the assistant about this vehicle" variant="secondary" onPress={() => router.push({ pathname: "/(drawer)/(tabs)/Assistant", params: { listingId: vehicle.id } })} />
+          <Button title="Rate this vehicle" variant="secondary" onPress={() => {
+            if (requireLogin("rate this vehicle")) setWriteReviewOpen(true);
+          }} />
         </View>
-        {vehicle.dealerId || vehicle.dealer?.id ? <View className="mx-4 mt-3 items-start"><Button title="View dealership" variant="secondary" onPress={() => router.push({ pathname: "/Dealers", params: { dealerId: vehicle.dealerId || vehicle.dealer?.id } })} /></View> : null}
-        {similarOffers.length > 0 ? (
+        {paymentConfig && !depositAvailable && !unavailable ? (
+          <Text className="mx-4 mt-3 text-sm text-slate-600">Reservation deposits are currently unavailable. You can still send a purchase request or chat with the dealer.</Text>
+        ) : null}
+        {!unavailable && similarOffers.length > 0 ? (
           <View className="mx-4 mt-4 bg-white rounded-3xl p-4 border border-slate-200">
             <Text accessibilityRole="header" className="text-lg font-black text-slate-950 mb-2">Compare seller offers</Text>
             <View className="items-start pb-2"><Button title="Find nearest offers" variant="secondary" size="sm" loading={locating} onPress={() => void rankNearbyOffers()} /></View>
@@ -928,12 +817,11 @@ export default function VechicleDetails() {
         <View style={styles.bottomActions}>
           <View className="flex-1 min-w-[125px]">
             <Button
-              title="Message seller"
+              title="Talk to the dealer"
               disabled={unavailable}
-              loading={connectingChat}
               variant="secondary"
               leftIcon="chatbubble-ellipses-outline"
-              onPress={() => void startConversation()}
+              onPress={() => openListingChat(true)}
             />
           </View>
           {depositAvailable && vehicle.saleStatus !== "reserved" ? (
@@ -950,12 +838,12 @@ export default function VechicleDetails() {
           ) : null}
           <View className="flex-1 min-w-[125px]">
             <Button
-              title="Place order"
+              title="Request full purchase"
               variant="dark"
               disabled={unavailable}
               leftIcon="checkmark-circle-outline"
               onPress={() => {
-                if (requireLogin("place an order")) setBookingIntent("place_order");
+                if (requireLogin("request this purchase")) setBookingIntent("place_order");
               }}
             />
           </View>
@@ -990,7 +878,7 @@ export default function VechicleDetails() {
         visible={writeReviewOpen}
         vehicleId={vehicle.id}
         onClose={() => setWriteReviewOpen(false)}
-        onSubmitted={() => void loadVehicleData()}
+        onSubmitted={reloadVehicleData}
       />
 
     </View>

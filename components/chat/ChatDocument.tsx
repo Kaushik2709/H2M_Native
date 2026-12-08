@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Linking, Modal, Platform, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from "expo-image";
@@ -6,95 +6,124 @@ import { File, Paths } from "expo-file-system";
 import { randomUUID } from "expo-crypto";
 import * as Sharing from "expo-sharing";
 import { Button } from "@/components/ui/Button";
+import { ListingPhoto } from "@/components/ui/ListingPhoto";
+import { NativePressable } from "@/components/ui/NativePressable";
 import { API_BASE } from "@/config/api";
 import { authService } from "@/services/auth.service";
+import { privateDocumentPath } from "@/utils/listing";
 
-const privateDocument = /^\/api\/chat\/documents\/[\w-]+\/[\w.-]+$/;
+const unavailable = "Document unavailable. Check your access or retry.";
 
 export function ChatDocument({ url, type, label: customLabel }: { url: string; type?: string; label?: string }) {
-  const [preview, setPreview] = useState<{ uri: string; headers?: Record<string, string> } | null>(null);
+  const [preview, setPreview] = useState<string>();
   const [previewError, setPreviewError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const temporary = useRef<File | undefined>(undefined);
+  const generation = useRef(0);
+  useEffect(() => () => {
+    generation.current += 1;
+    if (temporary.current?.exists) temporary.current.delete();
+  }, [url]);
 
   let address: URL;
   try {
     address = new URL(url, API_BASE);
     if (!["http:", "https:"].includes(address.protocol) || address.username || address.password) throw new Error();
   } catch {
-    return <Text className="text-slate-500">Attachment unavailable</Text>;
+    return <Text className="text-slate-500">{unavailable}</Text>;
   }
+  const privatePath = privateDocumentPath(url);
+  const isPrivateRoute = address.pathname.startsWith("/api/chat/documents/");
+  const externalLink = !isPrivateRoute && /^https?:\/\//i.test(url);
 
-  const privatePath = privateDocument.test(address.pathname) ? address.pathname : null;
+  const closePreview = () => {
+    setPreview(undefined);
+    if (temporary.current?.exists) temporary.current.delete();
+    temporary.current = undefined;
+  };
 
   const open = async () => {
+    if (busy) return;
     setError("");
     setPreviewError(false);
     if (!privatePath) {
-      if (customLabel && /\.pdf$/i.test(address.pathname)) {
-        try { await Linking.openURL(address.href); } catch { setError("Could not open the document."); }
-      } else setPreview({ uri: address.href });
+      if (isPrivateRoute || type === "document" && !externalLink) {
+        setError(unavailable);
+      } else if ((customLabel || type === "document") && externalLink) {
+        try { await Linking.openURL(address.href); } catch { setError(unavailable); }
+      } else setPreview(address.href);
       return;
     }
 
+    const current = generation.current;
+    let file: File | undefined;
     setBusy(true);
     try {
       const response = await authService.makeAuthenticatedRequest(privatePath);
-      if (!response.ok) throw new Error("You do not have access to this attachment, or it is unavailable.");
+      if (!response.ok) throw new Error();
       const mime = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-      if (!/^(image\/(jpeg|jpg|png|webp|gif)|application\/pdf)$/.test(mime)) throw new Error("Unsupported attachment type.");
+      if (!/^(image\/(jpeg|jpg|png|webp|gif)|application\/pdf)$/.test(mime)) throw new Error();
+      const extension = mime === "application/pdf" ? "pdf" : mime.split("/")[1];
       if (Platform.OS === "web") {
-        const objectUrl = URL.createObjectURL(await response.blob());
-        const anchor = document.createElement("a");
-        anchor.href = objectUrl;
-        anchor.download = mime === "application/pdf" ? "hand2mart-document.pdf" : `hand2mart-image.${mime.split("/")[1]}`;
-        anchor.click();
-        setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
-      } else if (mime.startsWith("image/")) {
-        const token = authService.getToken();
-        setPreview({ uri: API_BASE + privatePath, headers: token ? { Authorization: `Bearer ${token}` } : {} });
-      } else {
-        const pdf = new File(Paths.cache, `hand2mart-${randomUUID()}.pdf`);
-        try {
-          pdf.create();
-          await pdf.write(await response.arrayBuffer());
-          if (await pdf.canPreview({ mimeType: mime })) {
-            await pdf.preview({ mimeType: mime, title: "Hand2Mart PDF" });
-          } else if (await Sharing.isAvailableAsync()) {
-            await Sharing.shareAsync(pdf.uri, { mimeType: mime, UTI: "com.adobe.pdf", dialogTitle: "Open or share PDF" });
-          } else {
-            throw new Error("This device cannot open the PDF. Download it from Hand2Mart Web.");
-          }
-          // Android can return before the receiving app reads its content URI.
-          setTimeout(() => { if (pdf.exists) pdf.delete(); }, 15 * 60_000);
-        } catch (failure) {
-          if (pdf.exists) pdf.delete();
-          throw failure;
+        const blob = await response.blob();
+        if (current !== generation.current) return;
+        const objectUrl = URL.createObjectURL(blob);
+        const tab = window.open(objectUrl, "_blank");
+        if (tab) tab.opener = null;
+        else {
+          const anchor = document.createElement("a");
+          anchor.href = objectUrl;
+          anchor.download = `hand2mart-document.${extension}`;
+          anchor.click();
         }
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+        return;
       }
-    } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "The attachment could not be opened.");
+      const bytes = await response.arrayBuffer();
+      if (current !== generation.current) return;
+      file = new File(Paths.cache, `hand2mart-${randomUUID()}.${extension}`);
+      file.create();
+      await file.write(bytes);
+      if (current !== generation.current) return;
+      if (mime.startsWith("image/")) {
+        temporary.current = file;
+        setPreview(file.uri);
+        file = undefined;
+      } else if (await file.canPreview({ mimeType: mime })) {
+        await file.preview({ mimeType: mime, title: "Hand2Mart PDF" });
+      } else if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, { mimeType: mime, UTI: "com.adobe.pdf", dialogTitle: "Open or share PDF" });
+        // Sharing can return before the receiving app reads its content URI.
+        const shared = file;
+        setTimeout(() => { if (shared.exists) shared.delete(); }, 15 * 60_000);
+        file = undefined;
+      } else throw new Error();
+    } catch {
+      if (current === generation.current) setError(unavailable);
     } finally {
-      setBusy(false);
+      if (file?.exists) file.delete();
+      if (current === generation.current) setBusy(false);
     }
   };
 
-  const label = !privatePath ? "Open photo" : Platform.OS === "web" ? "Download attachment" : type === "document" ? "Open PDF" : "Open attachment";
+  const inlinePhoto = !isPrivateRoute && type === "image" && !customLabel;
+  const label = inlinePhoto ? "Open photo" : "Open attachment";
 
-  return (
-    <View className="gap-1">
-      <Button title={customLabel || label} size="sm" variant="secondary" loading={busy} onPress={() => void open()} />
-      {error ? <Text accessibilityRole="alert" className="text-red-800 bg-red-50 rounded-lg p-2">{error}</Text> : null}
-      {preview ? (
-        <Modal visible onRequestClose={() => setPreview(null)} animationType="fade">
-          <SafeAreaView className="flex-1 bg-slate-950 p-4">
-            {previewError ? <Text accessibilityRole="alert" className="flex-1 text-white">Could not load this photo.</Text> : (
-              <Image accessibilityLabel="Chat attachment" source={preview} style={{ flex: 1 }} contentFit="contain" cachePolicy="none" onError={() => setPreviewError(true)} />
-            )}
-            <Button title="Close attachment" onPress={() => setPreview(null)} />
-          </SafeAreaView>
-        </Modal>
-      ) : null}
-    </View>
-  );
+  return <View className="gap-1">
+    {inlinePhoto ? (
+      <NativePressable accessibilityRole="button" accessibilityLabel={label} onPress={() => void open()}>
+        <ListingPhoto uri={address.href} contentFit="contain" style={{ width: 180, maxWidth: "100%", height: 120, borderRadius: 10 }} />
+      </NativePressable>
+    ) : <Button title={customLabel || label} size="sm" variant="secondary" loading={busy} onPress={() => void open()} />}
+    {error ? <Text accessibilityRole="alert" className="text-red-800 bg-red-50 rounded-lg p-2">{error}</Text> : null}
+    {preview ? <Modal visible onRequestClose={closePreview} animationType="fade">
+      <SafeAreaView className="flex-1 bg-slate-950 p-4">
+        {previewError ? <Text accessibilityRole="alert" className="flex-1 text-white">{unavailable}</Text> : (
+          <Image accessibilityLabel="Chat attachment" source={{ uri: preview }} style={{ flex: 1 }} contentFit="contain" cachePolicy="none" onError={() => setPreviewError(true)} />
+        )}
+        <Button title="Close attachment" onPress={closePreview} />
+      </SafeAreaView>
+    </Modal> : null}
+  </View>;
 }

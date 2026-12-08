@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { openChatEntry } from "@/utils/chat-entry";
 import { Keyboard, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
@@ -55,6 +56,13 @@ const advancedFilters = [
   { key: "bodyType", label: "Body type", options: ["Hatchback", "Sedan", "SUV", "MUV", "Coupe", "Convertible"] },
   { key: "maxOwners", label: "Owners max.", options: ["1", "2", "3", "4"] },
   { key: "minSeats", label: "Seats min.", options: ["4", "5", "6", "7", "8"] },
+  { key: "color", label: "Colour", options: ["White", "Silver", "Grey", "Black", "Red", "Blue", "Brown", "Beige", "Green", "Orange", "Yellow"] },
+  { key: "listedWithinDays", label: "Listed within", options: ["Today", "Last 7 days", "Last 30 days"] },
+  { key: "registrationState", label: "Registration state", options: ["Andhra Pradesh", "Assam", "Bihar", "Chandigarh", "Chhattisgarh", "Delhi", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Odisha", "Puducherry", "Punjab", "Rajasthan", "Tamil Nadu", "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal"] },
+  { key: "accidentFree", label: "Accident history", options: ["Accident-free"] },
+  { key: "floodFree", label: "Flood history", options: ["Flood-free"] },
+  { key: "rcVerified", label: "Registration certificate", options: ["Verified"] },
+  { key: "negotiable", label: "Price negotiability", options: ["Negotiable"] },
 ] as const;
 type AdvancedFilter = typeof advancedFilters[number]["key"];
 
@@ -191,6 +199,15 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
       maxOwners: advanced.maxOwners ? Number(advanced.maxOwners) : undefined,
       minSeats: isCar && advanced.minSeats ? Number(advanced.minSeats) : undefined,
       bodyType: isCar ? advanced.bodyType?.toLowerCase() || undefined : undefined,
+      color: advanced.color,
+      listedWithinDays: advanced.listedWithinDays === "Today" ? 1
+        : advanced.listedWithinDays === "Last 7 days" ? 7
+        : advanced.listedWithinDays === "Last 30 days" ? 30 : undefined,
+      registrationState: advanced.registrationState,
+      accidentFree: Boolean(advanced.accidentFree),
+      floodFree: Boolean(advanced.floodFree),
+      rcVerified: Boolean(advanced.rcVerified),
+      negotiable: Boolean(advanced.negotiable),
       sortBy: chosenSort.key,
       page: targetPage,
       limit: 12,
@@ -292,6 +309,9 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
       <View style={{ marginBottom: wide ? 22 : 12 }}>
         <Text accessibilityRole="header" style={{ color: Market.ink, fontSize: wide ? 49 : 29, letterSpacing: wide ? -1.7 : -0.7, fontWeight: "800" }}>{isCar ? "Used cars" : "Used bikes"}</Text>
         <Text style={{ color: Market.muted, marginTop: 5, fontSize: wide ? 15 : 14, lineHeight: wide ? 22 : 20 }}>Compare listings by model, location and price.</Text>
+        <View style={{ alignSelf: "flex-start", marginTop: 10 }}>
+          <Button title="Ask the buyer agent" variant="secondary" size="sm" onPress={() => void openChatEntry(router.push, "buy")} />
+        </View>
       </View>
 
       <View style={[styles.filters, { padding: wide ? 18 : 8 }]}>

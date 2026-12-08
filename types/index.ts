@@ -38,6 +38,11 @@ export interface ApiResponse<T> {
   message?: string;
   code?: string;
   field?: string;
+  status?: number;
+  retryAfter?: number;
+  threadId?: string;
+  messageId?: string;
+  saved?: boolean;
   pagination?: PaginationMeta;
 }
 
@@ -49,6 +54,7 @@ export interface User {
   lastName?: string | null;
   phone?: string | null;
   avatarUrl?: string | null;
+  pendingPolicies?: unknown;
   isKycVerified: boolean;
   isActive: boolean;
   createdAt: string;
@@ -79,6 +85,18 @@ export interface VehicleRegistrationBlock {
   accidentHistory?: boolean | null;
   floodDamage?: boolean | null;
   serviceHistoryAvailable?: boolean;
+  recordsCheck?: {
+    checkedAt?: string;
+    source?: string;
+    rcStatus?: string | null;
+    ownerCount?: number | null;
+    hypothecation?: string | null;
+    pendingChallans?: number | null;
+    insuranceValidUntil?: string | null;
+    pucValidUntil?: string | null;
+    fitnessValidUntil?: string | null;
+    blacklisted?: boolean | null;
+  };
 }
 
 export interface Vehicle {
@@ -113,6 +131,7 @@ export interface Vehicle {
   saleStatus?: VehicleSaleStatus | string;
   rejectionReason?: string | null;
   rcDocumentUrl?: string | null;
+  registrationNumber?: string | null;
   isFeatured?: boolean;
   isActive?: boolean;
   serviceHistory?: Record<string, any>;
@@ -150,6 +169,7 @@ export interface Vehicle {
   interiorScore?: number | null;
   engineScore?: number | null;
   inspectionReportUrl?: string | null;
+  expertReviewId?: string | null;
   expertRating?: number | null;
   emiAvailable?: boolean;
   minDownPaymentPct?: number | null;
@@ -177,6 +197,12 @@ export interface VehicleListFilters {
   maxKm?: number;
   maxOwners?: number;
   minSeats?: number;
+  color?: string;
+  listedWithinDays?: number;
+  registrationState?: string;
+  accidentFree?: boolean;
+  floodFree?: boolean;
+  rcVerified?: boolean;
   negotiable?: boolean;
   saleType?: SaleType;
   sortBy?:
@@ -217,6 +243,7 @@ export type VehicleSearchFilters = Partial<Record<string, string | number | bool
 export interface VehicleSpec {
   id: string;
   specKey: string;
+  variantCount?: number;
   brand: string;
   model: string;
   variant?: string;
@@ -224,19 +251,25 @@ export interface VehicleSpec {
   vehicleType: string;
   displayName?: string;
   fuelType?: string;
-  transmission?: string;
+  transmission?: string | { type?: string; gearBox?: string; driveType?: string };
   bodyType?: string;
   engine?: Record<string, any>;
   fuel?: Record<string, any>;
   dimensions?: Record<string, any>;
+  capacity?: { seating?: number | null; doors?: number | null };
+  body?: { type?: string | null; chassisType?: string | null };
+  suspension?: Record<string, any>;
+  brakesAndWheels?: Record<string, any>;
   safety?: Record<string, any>;
-  features?: Record<string, string[]>;
-  colors?: Array<{ name: string; hexCode?: string }>;
+  features?: Vehicle["features"];
+  aiInfo?: { isVerified?: boolean; sourceUrls?: string[] };
+  sourceUrls?: string[];
+  colors?: Array<{ name: string; hexCode?: string | null; isPremium?: boolean; premium?: boolean }>;
   variants?: Array<{
     name: string;
-    fuelType?: string;
-    transmission?: string;
-    price?: number;
+    fuelType?: string | null;
+    transmission?: string | null;
+    price?: number | string | null;
   }>;
 }
 
@@ -428,14 +461,41 @@ export interface UserKycStatus {
   rejectionReason?: string | null;
 }
 
+export interface ChatListingCard {
+  id: string;
+  title: string;
+  price?: number;
+  year?: number;
+  kilometersDriven?: number;
+  city?: string;
+  fuelType?: string;
+  transmission?: string;
+  image?: string;
+  dealershipName?: string;
+  match?: "exact" | "partial";
+  note?: string;
+  own?: boolean;
+}
+
+export type ChatFeedback = "up" | "down";
+export type ChatDocumentKind = "rc" | "insurance" | "puc" | "fitness" | "service" | "loan" | "invoice" | "papers";
+export type ChatListingDocument = { id: string; kind: "rc" | "supporting"; label: string; url: string };
+
 export interface ChatMessage {
   id: string;
   direction: "inbound" | "outbound" | "system";
-  sender: string;
+  sender?: string;
   type: string;
   text?: string;
   media_url?: string;
   timestamp: string;
+  cards?: ChatListingCard[];
+  feedback?: ChatFeedback | null;
+  quick_replies?: { label: string; text: string }[];
+  dealer_chat?: { threadId: string; name: string };
+  flags?: string[];
+  document_requests?: ChatDocumentKind[];
+  shared_document?: { id?: string; kind: string; label: string };
 }
 
 export interface ChatThread {
@@ -443,19 +503,32 @@ export interface ChatThread {
   title?: string | null;
   status: string;
   listingId?: string | null;
+  listingTitle?: string | null;
+  intentClass?: string;
+  engineSessionId?: string | null;
+  activeDealId?: string | null;
+  active_listing_id?: string | null;
+  active_deal_id?: string | null;
+  lastReadAt?: string | null;
+  engineRole?: string | null;
+  role?: string | null;
+  dealerChat?: ChatMessage["dealer_chat"] | null;
+  listingDocuments?: ChatListingDocument[];
   counterpartyName?: string | null;
   counterpartyRole?: string | null;
   handoffKey?: string;
   agentActive?: boolean;
   unreadCount?: number;
+  neverOpened?: boolean;
   lastMessage?: { text: string; sender: ChatMessage["sender"]; at: string } | null;
   lastActivityAt?: string;
   engineState?: string | null;
+  state?: string | null;
   pendingReply?: boolean;
   retryMessage?: {
     messageId: string;
     text: string;
-    extra?: { type?: string; media_url?: string };
+    extra?: { type?: string; media_url?: string; listing_id?: string; deal_id?: string };
   };
   messages?: ChatMessage[];
 }

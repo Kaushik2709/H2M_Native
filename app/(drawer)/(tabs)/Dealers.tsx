@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { openChatEntry } from "@/utils/chat-entry";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Button } from "@/components/ui/Button";
@@ -72,6 +73,7 @@ export default function DealersScreen() {
           <Text>{dealer.address || [dealer.businessAddress?.city, dealer.businessAddress?.state].filter(Boolean).join(", ")}</Text>
           {dealer.rating ? <Text>Rating {Number(dealer.rating).toFixed(1)}</Text> : null}
           {dealer.languages?.length ? <Text>{dealer.languages.join(", ")}</Text> : null}
+          <Button title="Ask about this stock" variant="secondary" onPress={() => void openChatEntry(router.push, `I'm looking at ${dealer.dealershipName}. Show me their stock.`)} />
         </View>
       ) : null}
       {dealer && !loading ? <Text accessibilityRole="header" className="text-lg font-bold">Available vehicles</Text> : null}

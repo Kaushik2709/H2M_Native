@@ -12,6 +12,10 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
+import { Button } from "@/components/ui/Button";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
+import { bookingService } from "@/services/booking.service";
+import { paymentService } from "@/services/payment.service";
 import { auctionService } from "@/services/auction.service";
 import { useAuth } from "@/contexts/AuthContext";
 import { Badge } from "@/components/ui/Badge";
@@ -25,7 +29,7 @@ import {
   VehicleCardSkeleton,
 } from "@/components/motion/MotionPrimitives";
 import type { Auction } from "@/types";
-import { formatCompactINR, formatTimeLeft } from "@/utils/formatters";
+import { formatCompactINR, formatINR, formatTimeLeft } from "@/utils/formatters";
 import { NativePressable } from "@/components/ui/NativePressable";
 import { Market } from "@/constants/marketplace";
 
@@ -49,6 +53,19 @@ export default function AuctionScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [deposits, setDeposits] = useState(false);
+  const [action, setAction] = useState<{ auction: Auction; kind: "bid" | "book"; amount: number }>();
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void paymentService.getConfig().then(({ data }) => {
+      if (active) setDeposits(data?.bookingDeposits === "demo" || data?.bookingDeposits === "live");
+    });
+    return () => { active = false; };
+  }, []);
 
   const latestLoad = useRef(0);
   const [searchTerm, setSearchTerm] = useState("");
@@ -129,6 +146,36 @@ export default function AuctionScreen() {
 
     return list;
   }, [auctions, searchTerm, scopeTab, statusFilter, vehicleTypeFilter]);
+
+  const selectAction = (auction: Auction, kind: "bid" | "book") => {
+    if (!isAuthenticated) {
+      router.push("/auth");
+      return;
+    }
+    setActionError("");
+    setAction({
+      auction, kind, amount: kind === "book" ? 1_000
+        : (auction.currentBid || auction.startingPrice) + Math.max(10_000, auction.bidIncrement || 0),
+    });
+  };
+
+  const confirmAction = async () => {
+    if (!action || actionBusy) return;
+    setActionBusy(true);
+    setActionError("");
+    const result = action.kind === "bid" ? await auctionService.placeBid(action.auction.id, action.amount)
+      : await bookingService.createBooking({ vehicleId: action.auction.vehicleId || action.auction.vehicle?.id || "", bookingType: "book", depositAmount: action.amount });
+    setActionBusy(false);
+    if (!result.success) {
+      setActionError(result.error || "Could not complete this action.");
+      if (action.kind === "bid") void loadData();
+      return;
+    }
+    setAction(undefined);
+    showToast(action.kind === "bid" ? "Bid placed" : "Reservation confirmed", undefined, "success");
+    if (action.kind === "book") router.push("/Bookings");
+    else void loadData();
+  };
 
   const handleEnterLiveRoom = () => {
     if (!isAuthenticated) {
@@ -358,12 +405,27 @@ export default function AuctionScreen() {
                       {auction.totalBids} bid{auction.totalBids === 1 ? "" : "s"}
                     </Text>
                   </View>
+                  <View className="flex-row flex-wrap gap-2 px-2 pb-2">
+                    <Button title="View vehicle" variant="secondary" size="sm" onPress={() => router.push({
+                      pathname: "/components/VechicleDetails", params: { id: vehicle.id },
+                    })} />
+                    {auction.status === "live" ? <Button title="Quick bid" size="sm" onPress={() => selectAction(auction, "bid")} /> : null}
+                    {deposits && auction.status !== "ended" && (!vehicle.saleStatus || vehicle.saleStatus === "available") ? (
+                      <Button title="Reserve ₹1,000" variant="secondary" size="sm" onPress={() => selectAction(auction, "book")} />
+                    ) : null}
+                  </View>
                 </FadeInSlide>
               );
             })
           )}
         </View>
       </ScrollView>
+      {action ? <ConfirmDialog visible title={action.kind === "bid" ? "Confirm your bid" : "Reserve vehicle"}
+        description={`${action.auction.vehicle?.title || "Auction vehicle"} · ${formatINR(action.amount)}`}
+        confirmLabel={action.kind === "bid" ? "Place bid" : "Reserve"} loading={actionBusy}
+        onCancel={() => { if (!actionBusy) setAction(undefined); }} onConfirm={() => void confirmAction()}>
+        {actionError ? <Text accessibilityRole="alert" className="text-red-800">{actionError}</Text> : null}
+      </ConfirmDialog> : null}
     </SafeAreaView>
   );
 }

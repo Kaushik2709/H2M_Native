@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from "react";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { authService, googleSignInErrorMessage } from "../../services/auth.service";
+import { authService, googleSignInErrorMessage, takeGoogleListingChat } from "../../services/auth.service";
+import { takeWorkflowDestination } from "@/utils/auth-next";
 import { useAuth } from "../../contexts/AuthContext";
 import { useToast } from "../../components/ui/ToastBanner";
 
@@ -19,8 +20,12 @@ export default function AuthCallback() {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const returnToApp = () => {
-      if (Platform.OS !== "web" && router.canGoBack()) router.back();
+    const returnToApp = async (successful = false) => {
+      const next = await takeWorkflowDestination();
+      const listingChat = takeGoogleListingChat();
+      if (next) router.replace(successful ? next : { pathname: "/auth", params: { next: String(next) } });
+      else if (listingChat) router.replace({ pathname: "/chat", params: listingChat });
+      else if (Platform.OS !== "web" && router.canGoBack()) router.back();
       else router.replace("/(drawer)/(tabs)/Profile");
     };
     const handleCallback = async () => {
@@ -48,11 +53,11 @@ export default function AuthCallback() {
           } else {
             showToast("Sign-in failed", res.error || "Code exchange failed", "error");
           }
-          returnToApp();
+          await returnToApp(res.success);
           return;
         }
 
-        returnToApp();
+        await returnToApp();
       } catch (err: any) {
         showToast("Sign-in error", err?.message || "Failed to complete sign-in", "error");
         returnToApp();

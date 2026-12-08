@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -7,6 +7,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { useRouter } from "expo-router";
+import { Button } from "@/components/ui/Button";
 import { Ionicons } from "@expo/vector-icons";
 import { useAuth } from "@/contexts/AuthContext";
 import { notificationService, type Notification } from "@/services/notification.service";
@@ -20,6 +22,7 @@ import {
   FadeInSlide,
   ScalePressable,
 } from "@/components/motion/MotionPrimitives";
+import { marketplaceDestination } from "@/utils/marketplace-links";
 import { formatRelativeTime } from "@/utils/formatters";
 
 const iconForType = (type: string): React.ComponentProps<typeof Ionicons>["name"] => {
@@ -53,6 +56,7 @@ const toneForType = (type: string) => {
 
 export default function NotificationsScreen() {
   const { isAuthenticated, isLoading: authLoading } = useAuth();
+  const router = useRouter();
   const { showToast } = useToast();
 
   const [notifications, setNotifications] = useState<Notification[]>([]);
@@ -62,29 +66,47 @@ export default function NotificationsScreen() {
   const [updating, setUpdating] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  const fetchNotifications = useCallback(async () => {
+  const [nextPage, setNextPage] = useState<number>();
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(false);
+  const request = useRef(0);
+  const fetchNotifications = useCallback(async (page = 1) => {
+    const generation = ++request.current;
+    setLoadingMore(page > 1);
+    setMoreError(false);
     if (!isAuthenticated) {
       setNotifications([]);
+      setNextPage(undefined);
       setLoading(false);
       setRefreshing(false);
       return;
     }
     try {
       setLoadError(false);
-      const response = await notificationService.getNotifications(1, 50);
+      const response = await notificationService.getNotifications(page, 30);
+      if (generation !== request.current) return;
       if (response.success && Array.isArray(response.data)) {
-        setNotifications(response.data);
+        const items = response.data;
+        setNotifications((previous) => page === 1 ? items
+          : [...new Map([...previous, ...items].map((item) => [item.id, item])).values()]);
+        setNextPage(page < (response.pagination?.totalPages ?? page) ? page + 1 : undefined);
+      } else if (page > 1) {
+        setMoreError(true);
       } else {
         setLoadError(true);
       }
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (generation === request.current) {
+        setLoading(false);
+        setLoadingMore(false);
+        setRefreshing(false);
+      }
     }
   }, [isAuthenticated]);
 
   useEffect(() => {
     void fetchNotifications();
+    return () => { request.current += 1; };
   }, [fetchNotifications]);
 
   const unreadCount = useMemo(
@@ -184,14 +206,21 @@ export default function NotificationsScreen() {
             }}
           />
         }
-        renderItem={({ item, index }) => (
+        ListFooterComponent={nextPage ? <Button title={moreError ? "Retry loading notifications" : "Load more"}
+          variant="secondary" loading={loadingMore} onPress={() => void fetchNotifications(nextPage)} /> : undefined}
+        renderItem={({ item, index }) => {
+          const destination = marketplaceDestination(item.actionUrl);
+          return (
           <FadeInSlide index={index} className="mb-3">
             <View className={`bg-white rounded-2xl border ${item.isRead ? "border-market-line" : "border-market-green"}`}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={item.isRead ? item.title : `Mark ${item.title} as read`}
-                disabled={updating || item.isRead}
-                onPress={() => void handleMarkRead(item.id)}
+                accessibilityLabel={destination ? item.actionText || `Open ${item.title}` : item.isRead ? item.title : `Mark ${item.title} as read`}
+                disabled={updating || (item.isRead && !destination)}
+                onPress={() => {
+                  if (!item.isRead) void handleMarkRead(item.id);
+                  if (destination) router.push(destination);
+                }}
                 className="p-4"
               >
                 <View className="flex-row items-start gap-3">
@@ -219,7 +248,8 @@ export default function NotificationsScreen() {
               </Pressable>
             </View>
           </FadeInSlide>
-        )}
+          );
+        }}
         ListEmptyComponent={
           <View className="pt-8">
             {loadError ? (

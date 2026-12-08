@@ -14,23 +14,14 @@ export type ChatAttachment = { media_url: string; type: string };
 export async function uploadChatFile(asset: ChatFile, kind: "image" | "document"): Promise<ApiResponse<{ url: string }>> {
   try {
     const body = new FormData();
-    if (kind === "document") body.append("kind", kind);
+    body.append("kind", kind);
 
-    if (Platform.OS === "web") {
-      let file: Blob | undefined = asset.file;
-      if (!file) {
-        const source = await fetch(asset.uri);
-        if (!source.ok) return { success: false, error: "Could not read the selected file." };
-        file = await source.blob();
-      } else if (file.type !== asset.mimeType) {
-        file = file.slice(0, file.size, asset.mimeType);
-      }
-      body.append("image", file, asset.name);
-    } else {
-      body.append("image", { uri: asset.uri, name: asset.name, type: asset.mimeType } as unknown as Blob);
-    }
+    await appendChatFile(body, "image", asset);
 
-    const response = await authService.makeAuthenticatedRequest("/api/chat/photo", { method: "POST", body });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 30_000);
+    const response = await authService.makeAuthenticatedRequest("/api/chat/photo", { method: "POST", body, signal: controller.signal })
+      .finally(() => clearTimeout(timeout));
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload?.success || typeof payload.data?.url !== "string" || !payload.data.url) {
       return {
@@ -41,5 +32,20 @@ export async function uploadChatFile(asset: ChatFile, kind: "image" | "document"
     return { success: true, data: { url: payload.data.url } };
   } catch {
     return { success: false, error: "Could not upload the attachment. Please try again." };
+  }
+}
+
+export async function appendChatFile(body: FormData, field: string, asset: ChatFile) {
+  if (Platform.OS === "web") {
+    let file: Blob | undefined = asset.file;
+    if (!file) {
+      const source = await fetch(asset.uri);
+      if (!source.ok) throw new Error("Could not read the selected file.");
+      file = await source.blob();
+    }
+    if (file.type !== asset.mimeType) file = file.slice(0, file.size, asset.mimeType);
+    body.append(field, file, asset.name);
+  } else {
+    body.append(field, { uri: asset.uri, name: asset.name, type: asset.mimeType } as unknown as Blob);
   }
 }

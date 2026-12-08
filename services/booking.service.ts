@@ -1,4 +1,5 @@
 import { authService } from "./auth.service";
+import { vehicleService } from "./vehicle.service";
 import type { ApiResponse, Booking, BookingType } from "../types";
 
 export type { Booking, ApiResponse };
@@ -9,6 +10,29 @@ const makeRequest = async (
 ): Promise<Response> => {
   return authService.makeAuthenticatedRequest(endpoint, options);
 };
+
+async function withListingPhotos(result: ApiResponse<Booking[]>): Promise<ApiResponse<Booking[]>> {
+  if (!result.success || !Array.isArray(result.data)) return result;
+
+  // Older booking responses omit images from the vehicle summary.
+  const photosByVehicle = new Map<string, ReturnType<typeof vehicleService.getVehicleById>>();
+  const data = await Promise.all(result.data.map(async (booking) => {
+    if (!booking.vehicleId || Array.isArray(booking.vehicle?.images)) return booking;
+
+    let listing = photosByVehicle.get(booking.vehicleId);
+    if (!listing) {
+      listing = vehicleService.getVehicleById(booking.vehicleId);
+      photosByVehicle.set(booking.vehicleId, listing);
+    }
+    const response = await listing;
+    if (!response.success || !response.data?.images?.length) return booking;
+    return {
+      ...booking,
+      vehicle: { ...(booking.vehicle ?? response.data), images: response.data.images },
+    };
+  }));
+  return { ...result, data };
+}
 
 export const bookingService = {
   /**
@@ -24,7 +48,7 @@ export const bookingService = {
           error: data?.error || "Failed to fetch bookings",
         };
       }
-      return data;
+      return await withListingPhotos(data);
     } catch (error: any) {
       return {
         success: false,
@@ -39,7 +63,7 @@ export const bookingService = {
   getDealerBookings: async (): Promise<ApiResponse<Booking[]>> => {
     try {
       const response = await makeRequest("/api/bookings/dealer");
-      return await response.json();
+      return await withListingPhotos(await response.json());
     } catch (error: any) {
       return { success: false, error: error?.message || "Failed to fetch dealer bookings" };
     }

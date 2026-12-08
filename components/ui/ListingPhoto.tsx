@@ -1,10 +1,15 @@
 import React, { useState } from "react";
 import { Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { Image } from "expo-image";
+import { Image, type ImageProps } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import { Market } from "@/constants/marketplace";
 
-export function ListingPhoto({ uri, style }: { uri?: string; style?: StyleProp<ViewStyle> }) {
+export function ListingPhoto({ uri, label, style, contentFit = "cover" }: {
+  uri?: string;
+  label?: string;
+  style?: StyleProp<ViewStyle>;
+  contentFit?: ImageProps["contentFit"];
+}) {
   const [failedUri, setFailedUri] = useState<string>();
   return (
     <View style={[{ backgroundColor: Market.light, overflow: "hidden" }, style]}>
@@ -13,8 +18,9 @@ export function ListingPhoto({ uri, style }: { uri?: string; style?: StyleProp<V
           source={{ uri }}
           recyclingKey={uri}
           style={{ width: "100%", height: "100%" }}
-          contentFit="cover"
-          accessible={false}
+          contentFit={contentFit}
+          accessible={Boolean(label)}
+          accessibilityLabel={label}
           onError={() => setFailedUri(uri)}
         />
       ) : (

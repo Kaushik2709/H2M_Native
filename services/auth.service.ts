@@ -1,4 +1,4 @@
-import { API_BASE } from "../config/api";
+import { API_BASE, API_ORIGIN } from "../config/api";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
@@ -11,10 +11,28 @@ export type { User, ApiResponse };
 
 const TOKEN_KEY = "@auth_token";
 const REFRESH_TOKEN_KEY = "@refresh_token";
+const NATIVE_TOKEN_KEY = "hand2mart-session";
 const USER_KEY = "@user_data";
+const SIGN_IN_POLICIES_KEY = "@sign_in_policies";
 const NATIVE_GOOGLE_SESSION = "hand2mart-google-verifier";
 const NATIVE_GOOGLE_CALLBACK = "h2mnative://auth/callback";
 const GOOGLE_SESSION_TIMEOUT = 10 * 60 * 1000;
+const GOOGLE_CHAT_RETURN = "hand2mart-google-listing-chat";
+
+export function takeGoogleListingChat(): { listing: string; text?: string } | undefined {
+  if (Platform.OS !== "web") return;
+  try {
+    const saved = window.sessionStorage.getItem(GOOGLE_CHAT_RETURN);
+    window.sessionStorage.removeItem(GOOGLE_CHAT_RETURN);
+    if (!saved) return;
+    const { listing, text, expiresAt } = JSON.parse(saved);
+    if (typeof listing === "string" && listing && typeof expiresAt === "number" && expiresAt > Date.now()) {
+      return { listing, text: typeof text === "string" ? text : undefined };
+    }
+  } catch {
+    // Google sign-in can complete even when browser storage is unavailable.
+  }
+}
 
 export function googleSignInErrorMessage(error: unknown): string {
   switch (error) {
@@ -47,46 +65,94 @@ class AuthService {
   private refreshToken: string | null = null;
   private user: User | null = null;
   private nativeGoogleSession?: Promise<AuthResponse>;
+  async rememberGooglePolicyAgreement(versions: Record<string, string>): Promise<void> {
+    await AsyncStorage.setItem(SIGN_IN_POLICIES_KEY, JSON.stringify({ versions, at: Date.now() }));
+  }
+
+  private async acceptGooglePolicies(): Promise<void> {
+    try {
+      const saved = await AsyncStorage.getItem(SIGN_IN_POLICIES_KEY);
+      await AsyncStorage.removeItem(SIGN_IN_POLICIES_KEY);
+      if (!saved) return;
+      const { versions, at } = JSON.parse(saved);
+      if (!versions || !Object.keys(versions).length || !Number.isFinite(at) || Date.now() - at > GOOGLE_SESSION_TIMEOUT) return;
+      await this.makeAuthenticatedRequest("/api/policies/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acceptedPolicies: versions, source: "sign_in" }),
+      });
+    } catch {
+      // The account's pending policies are checked after sign-in.
+    }
+  }
+
   private googleExchange?: { code: string; promise: Promise<AuthResponse> };
   private refreshInFlight?: Promise<boolean>;
   private identityVersion = 0;
   private adminSession?: { token: string; refreshToken: string | null; user: User };
-  private authListeners = new Set<() => void>();
+  private authListeners = new Set<(event?: "support_expired") => void>();
+  private initialSession?: Promise<void>;
+  private tokenListeners = new Set<() => void>();
 
-  onAuthStateInvalidated(listener: () => void): () => void {
+  subscribeToAccessToken = (listener: () => void) => {
+    this.tokenListeners.add(listener);
+    return () => { this.tokenListeners.delete(listener); };
+  };
+
+  private setAccessToken(token: string | null) {
+    if (this.token === token) return;
+    this.token = token;
+    for (const listener of this.tokenListeners) listener();
+  }
+
+  onAuthStateInvalidated(listener: (event?: "support_expired") => void): () => void {
     this.authListeners.add(listener);
     return () => {
       this.authListeners.delete(listener);
     };
   }
 
-  private notifyAuthInvalidated(): void {
+  private notifyAuthInvalidated(event?: "support_expired"): void {
     this.authListeners.forEach((listener) => {
       try {
-        listener();
+        listener(event);
       } catch {
         // Ignore listener errors
       }
     });
   }
 
-  async initialize(): Promise<void> {
-    if (this.adminSession) return;
-    try {
-      const [token, refreshToken, userData] = await Promise.all([
-        AsyncStorage.getItem(TOKEN_KEY),
-        AsyncStorage.getItem(REFRESH_TOKEN_KEY),
-        AsyncStorage.getItem(USER_KEY),
-      ]);
+  initialize(): Promise<void> {
+    if (this.token || this.adminSession) return Promise.resolve();
+    if (!this.initialSession) this.initialSession = this.loadStoredSession().finally(() => { this.initialSession = undefined; });
+    return this.initialSession;
+  }
 
-      if (this.adminSession) return;
-      this.token = token;
-      this.refreshToken = refreshToken;
-      if (userData) {
-        this.user = JSON.parse(userData);
-      }
+  private async loadStoredSession() {
+    const identity = this.identityVersion;
+    try {
+      const userData = await AsyncStorage.getItem(USER_KEY);
+      const secure = Platform.OS === "web" ? null : await SecureStore.getItemAsync(NATIVE_TOKEN_KEY);
+      const session = secure ? JSON.parse(secure) : {
+        token: await AsyncStorage.getItem(TOKEN_KEY),
+        refreshToken: await AsyncStorage.getItem(REFRESH_TOKEN_KEY),
+      };
+      if (identity !== this.identityVersion || this.token || this.adminSession) return;
+      this.setAccessToken(session.token);
+      this.refreshToken = session.refreshToken;
+      if (this.token && userData) this.user = JSON.parse(userData);
+      if (this.token && !secure && Platform.OS !== "web") await this.persistTokens(this.token, this.refreshToken);
     } catch (error) {
       console.error("Error initializing auth:", error);
+    }
+  }
+
+  private async persistTokens(token: string, refreshToken: string | null) {
+    if (Platform.OS === "web") {
+      await AsyncStorage.multiSet([[TOKEN_KEY, token], [REFRESH_TOKEN_KEY, refreshToken || ""]]);
+    } else {
+      await SecureStore.setItemAsync(NATIVE_TOKEN_KEY, JSON.stringify({ token, refreshToken }));
+      await AsyncStorage.multiRemove([TOKEN_KEY, REFRESH_TOKEN_KEY]);
     }
   }
 
@@ -94,21 +160,27 @@ class AuthService {
     return Boolean(this.adminSession);
   }
 
-  async startSupportSession(id: string): Promise<ApiResponse<User>> {
+  async startSupportSession(id: string, target?: User): Promise<ApiResponse<User>> {
     if (this.adminSession || !this.token || this.user?.userType !== "admin" || id === this.user.id) {
       return { success: false, error: "An administrator session is required." };
     }
     const adminId = this.user.id;
     try {
       const response = await this.makeAuthenticatedRequest(`/api/admin/impersonate/${encodeURIComponent(id)}`, { method: "POST" });
-      const result: ApiResponse<{ token: string; user: User }> = await response.json();
-      if (!result.success || !result.data?.token || !result.data.user) return { success: false, error: result.error || "Could not start support session." };
+      const result: ApiResponse<{ token: string; user?: Partial<User> & { user_type?: User["userType"] } }> = await response.json();
+      if (!result.success || !result.data?.token) return { success: false, error: result.error || "Could not start support session." };
       if (!this.token || this.user?.id !== adminId || this.user.userType !== "admin" || this.adminSession) return { success: false, error: "Your session changed. Try again." };
+      const account = result.data.user;
+      const role = account?.userType || account?.user_type || target?.userType;
+      if (!role || (account?.id && account.id !== id)) return { success: false, error: "The server returned an invalid support account." };
       this.adminSession = { token: this.token, refreshToken: this.refreshToken, user: this.user };
       this.identityVersion += 1;
-      this.token = result.data.token;
+      this.setAccessToken(result.data.token);
       this.refreshToken = null;
-      this.user = result.data.user;
+      this.user = {
+        email: "", isKycVerified: false, isActive: true, createdAt: "", updatedAt: "",
+        ...target, ...account, id: account?.id || id, userType: role,
+      };
       return { success: true, data: this.user };
     } catch {
       return { success: false, error: "Could not start support session." };
@@ -116,23 +188,19 @@ class AuthService {
   }
 
   async endSupportSession(): Promise<ApiResponse<User>> {
+    const admin = this.restoreAdmin();
+    return admin ? { success: true, data: admin } : { success: false, error: "No support session is active." };
+  }
+
+  private restoreAdmin() {
     const admin = this.adminSession;
-    if (!admin) return { success: false, error: "No support session is active." };
-    try {
-      const response = await this.makeAuthenticatedRequest("/api/admin/impersonate/end", {
-        method: "POST", headers: { "X-Admin-Token": admin.token }, signal: AbortSignal.timeout(5000),
-      });
-      if (!response.ok && response.status !== 401 && response.status !== 403) return { success: false, error: "Could not end support session. Try again." };
-    } catch {
-      // The support token is memory-only and can be discarded while offline.
-    }
-    if (this.adminSession !== admin) return { success: false, error: "Your session changed." };
+    if (!admin) return undefined;
     this.adminSession = undefined;
     this.identityVersion += 1;
-    this.token = admin.token;
+    this.setAccessToken(admin.token);
     this.refreshToken = admin.refreshToken;
     this.user = admin.user;
-    return { success: true, data: admin.user };
+    return admin.user;
   }
 
   getToken(): string | null {
@@ -141,6 +209,10 @@ class AuthService {
 
   getRefreshToken(): string | null {
     return this.refreshToken;
+  }
+
+  getIdentityVersion(): number {
+    return this.identityVersion;
   }
 
   getUser(): User | null {
@@ -193,6 +265,7 @@ class AuthService {
 
       const { token, refreshToken, userId } = payload.data;
       await this.setTokens(token, refreshToken || "");
+      await this.acceptGooglePolicies();
       const profileResponse = await this.getProfile();
       const user: User =
         profileResponse.success && profileResponse.data
@@ -279,6 +352,8 @@ class AuthService {
     gstNumber?: string;
     licenseNumber?: string;
     referralCode?: string;
+    description?: string;
+    acceptedPolicies?: Record<string, string>;
   }): Promise<AuthResponse> {
     try {
       const response = await fetch(`${API_BASE}/api/auth/dealer/register`, {
@@ -325,8 +400,20 @@ class AuthService {
         if (!health.ok || authConfig?.googleOAuthConfigured !== true) {
           return { success: false, error: "Google sign-in is unavailable on this API. Check the app’s backend connection." };
         }
-        const authUrl = new URL(`${API_BASE}/api/auth/google`);
+        const authUrl = new URL(`${API_ORIGIN}/api/auth/google`);
         authUrl.searchParams.set("frontend", window.location.origin);
+        try {
+          window.sessionStorage.removeItem(GOOGLE_CHAT_RETURN);
+          const current = new URL(window.location.href);
+          const listing = current.searchParams.get("listing");
+          if (current.pathname === "/chat" && listing) {
+            window.sessionStorage.setItem(GOOGLE_CHAT_RETURN, JSON.stringify({
+              listing, text: current.searchParams.get("text"), expiresAt: Date.now() + GOOGLE_SESSION_TIMEOUT,
+            }));
+          }
+        } catch {
+          // The return to Profile still works without browser storage.
+        }
         window.location.assign(authUrl.toString());
         return { success: false };
       }
@@ -388,12 +475,13 @@ class AuthService {
   }
 
   async setTokens(token: string, refreshToken: string): Promise<void> {
-    this.token = token;
+    this.identityVersion += 1;
+    this.adminSession = undefined;
+    this.user = null;
+    this.setAccessToken(token);
     this.refreshToken = refreshToken;
-    await Promise.all([
-      AsyncStorage.setItem(TOKEN_KEY, token),
-      AsyncStorage.setItem(REFRESH_TOKEN_KEY, refreshToken),
-    ]);
+    await AsyncStorage.removeItem(USER_KEY);
+    await this.persistTokens(token, refreshToken);
   }
 
   async setUser(user: User): Promise<void> {
@@ -402,9 +490,11 @@ class AuthService {
   }
 
   async getProfile(): Promise<ApiResponse<User>> {
+    const identity = this.identityVersion;
     try {
       const response = await this.makeAuthenticatedRequest("/api/auth/profile");
       const data = await response.json();
+      if (this.identityVersion !== identity) return { success: false, error: "The signed-in account changed." };
       if (data.success && data.data) {
         await this.setUser(data.data);
       }
@@ -481,6 +571,7 @@ class AuthService {
   private async performRefresh(): Promise<boolean> {
     try {
       const refreshToken = this.refreshToken;
+      const identity = this.identityVersion;
       if (!refreshToken) return false;
       const response = await fetch(`${API_BASE}/api/auth/refresh`, {
         method: "POST",
@@ -488,15 +579,18 @@ class AuthService {
         body: JSON.stringify({ refreshToken }),
       });
 
-      if (response.status === 401 && this.refreshToken === refreshToken) {
+      if (response.status === 401 && this.refreshToken === refreshToken && this.identityVersion === identity) {
         await this.clearLocalAuthState();
         return false;
       }
 
-      const data: ApiResponse<{ token: string }> = await response.json();
-      if (data.success && data.data?.token && this.refreshToken === refreshToken) {
-        this.token = data.data.token;
-        await AsyncStorage.setItem(TOKEN_KEY, data.data.token);
+      const data: ApiResponse<{ token: string; refreshToken?: string }> = await response.json();
+      if (data.success && data.data?.token && this.refreshToken === refreshToken && this.identityVersion === identity) {
+        this.setAccessToken(data.data.token);
+        this.refreshToken = data.data.refreshToken || refreshToken;
+        await this.persistTokens(data.data.token, this.refreshToken);
+        if (identity !== this.identityVersion) return false;
+        void this.syncRefreshedProfile(data.data.token, identity);
         return true;
       }
       return false;
@@ -505,9 +599,24 @@ class AuthService {
     }
   }
 
+  private async syncRefreshedProfile(token: string, identity: number) {
+    try {
+      const response = await fetch(`${API_BASE}/api/auth/profile`, {
+        headers: { Authorization: `Bearer ${token}`, ...(this.user?.id ? { "x-user-id": this.user.id } : {}) },
+      });
+      if (!response.ok) return;
+      const result: ApiResponse<User> = await response.json();
+      if (this.identityVersion !== identity || this.token !== token || !result.success || !result.data) return;
+      await this.setUser(result.data);
+      if (this.identityVersion === identity) this.notifyAuthInvalidated();
+    } catch {
+      // A failed profile read does not undo a successful token refresh.
+    }
+  }
+
   private async clearLocalAuthState(): Promise<void> {
     this.identityVersion += 1;
-    this.token = null;
+    this.setAccessToken(null);
     this.refreshToken = null;
     this.user = null;
     this.googleExchange = undefined;
@@ -517,6 +626,7 @@ class AuthService {
         AsyncStorage.removeItem(TOKEN_KEY),
         AsyncStorage.removeItem(REFRESH_TOKEN_KEY),
         AsyncStorage.removeItem(USER_KEY),
+        Platform.OS !== "web" ? SecureStore.deleteItemAsync(NATIVE_TOKEN_KEY) : Promise.resolve(),
       ]);
     } catch {
       // Ignore storage cleanup errors
@@ -566,9 +676,8 @@ class AuthService {
       headers["Content-Type"] = "application/json";
     }
 
-    if (this.token) {
-      headers.Authorization = `Bearer ${this.token}`;
-    }
+    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    if (this.user?.id) headers["x-user-id"] = this.user.id;
 
     try {
       let response = await fetch(fullUrl, {
@@ -577,6 +686,11 @@ class AuthService {
       });
 
       if (identityVersion !== this.identityVersion) throw new Error("The signed-in account changed.");
+      if (response.status === 401 && this.adminSession) {
+        this.restoreAdmin();
+        this.notifyAuthInvalidated("support_expired");
+        throw new Error("The support session ended.");
+      }
       if (response.status === 401 && this.refreshToken) {
         const refreshed = (this.token && this.token !== originalToken) || await this.refreshAccessToken();
         if (identityVersion !== this.identityVersion) throw new Error("The signed-in account changed.");
@@ -588,6 +702,7 @@ class AuthService {
             retryHeaders["Content-Type"] = "application/json";
           }
           retryHeaders.Authorization = `Bearer ${this.token}`;
+          if (this.user?.id) retryHeaders["x-user-id"] = this.user.id;
           response = await fetch(fullUrl, {
             ...options,
             headers: retryHeaders,

@@ -1,4 +1,5 @@
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { chatEntry } from "@/utils/chat-entry";
 import {
   Image,
   RefreshControl,
@@ -16,12 +17,13 @@ import { useWishlist } from "@/contexts/WishlistContext";
 import { vehicleService } from "@/services/vehicle.service";
 import { auctionService } from "@/services/auction.service";
 import { bookingService } from "@/services/booking.service";
-import { kycService, type DealerVerificationProfile } from "@/services/kyc.service";
+import { dealerVerificationStatus, kycService, type DealerVerificationProfile } from "@/services/kyc.service";
 import { AuthPromptCard } from "@/components/AuthPromptCard";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { ListingPhoto } from "@/components/ui/ListingPhoto";
 import { useToast } from "@/components/ui/ToastBanner";
 import {
   FadeInSlide,
@@ -31,10 +33,14 @@ import {
 import { ListingEditor } from "@/components/profile/ListingEditor";
 import { CreateAuctionModal } from "@/components/profile/CreateAuctionModal";
 import { DealerReferrals } from "@/components/profile/DealerReferrals";
-import { DealerVerification } from "@/components/profile/DealerVerification";
+import { RecordSaleDialog } from "@/components/profile/RecordSaleDialog";
+import { authService } from "@/services/auth.service";
+import { useChatRealtime } from "@/contexts/ChatRealtimeContext";
+import { businessGateCodes } from "@/utils/listing";
+import { DealerVerification, TradeVerificationDialog } from "@/components/profile/DealerVerification";
 import { EditProfileModal, KycModal } from "@/components/profile/ProfileModals";
 import type { UserKycStatus, Vehicle } from "@/types";
-import { FALLBACK_VEHICLE_IMAGE, formatCompactINR } from "@/utils/formatters";
+import { formatCompactINR } from "@/utils/formatters";
 import { Shadows } from "@/constants/theme";
 import { Market } from "@/constants/marketplace";
 
@@ -45,9 +51,10 @@ const listingBadgeTone = (status?: string) => {
   return "neutral" as const;
 };
 
-export default function ProfileScreen() {
+export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorkspace?: boolean }) {
   const router = useRouter();
-  const { verifyTrade } = useLocalSearchParams<{ verifyTrade?: string }>();
+  const { foreground, subscribe } = useChatRealtime();
+  const { verifyTrade, fix } = useLocalSearchParams<{ verifyTrade?: string; fix?: string }>();
   const { width, fontScale } = useWindowDimensions();
   const { user, isAuthenticated, isLoading, signOut, refreshUser } = useAuth();
   const { items: wishlistItems } = useWishlist();
@@ -58,7 +65,7 @@ export default function ProfileScreen() {
   const [bookingsCount, setBookingsCount] = useState(0);
   const [dealer, setDealer] = useState<DealerVerificationProfile | null>(null);
   const [auctionVehicle, setAuctionVehicle] = useState<Vehicle | null>(null);
-  const [listingEditor, setListingEditor] = useState<{ vehicle: Vehicle; recordSale: boolean } | null>(null);
+  const [listingEditor, setListingEditor] = useState<{ vehicle: Vehicle } | null>(null);
   const [kycStatus, setKycStatus] = useState<UserKycStatus | null>(null);
   const [loadingData, setLoadingData] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -67,9 +74,20 @@ export default function ProfileScreen() {
   const [kycOpen, setKycOpen] = useState(false);
   const [busyVehicleId, setBusyVehicleId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<Vehicle | null>(null);
+  const [confirmWithdraw, setConfirmWithdraw] = useState<Vehicle | null>(null);
+  const [tradeOpen, setTradeOpen] = useState(verifyTrade === "1");
+  const [fixId, setFixId] = useState(fix);
+  const [inventoryError, setInventoryError] = useState("");
+  const tradeStatus = dealerVerificationStatus(dealer);
+  const loadGeneration = useRef(0);
+
+  useEffect(() => { if (fix) setFixId(fix); }, [fix]);
+  useEffect(() => { if (verifyTrade === "1") setTradeOpen(true); }, [verifyTrade]);
 
   const loadProfileData = useCallback(async () => {
     if (!isAuthenticated) return;
+    const generation = ++loadGeneration.current;
+    const identity = authService.getIdentityVersion();
     try {
       setLoadingData(true);
       const [vehRes, bidsRes, bookRes, kycRes, dealerRes] = await Promise.all([
@@ -77,13 +95,15 @@ export default function ProfileScreen() {
         auctionService.getMyBids(1, 50),
         bookingService.getMyBookings(),
         kycService.getUserKycStatus(),
-        user?.userType === "dealer" ? kycService.getDealerMe() : null,
+        user?.userType === "dealer" || dealerWorkspace ? kycService.getDealerMe() : null,
       ]);
 
-      setDealer(dealerRes?.success && dealerRes.data?.id ? dealerRes.data : null);
+      if (generation !== loadGeneration.current || identity !== authService.getIdentityVersion()) return;
+      if (dealerRes?.success && dealerRes.data?.id) setDealer(dealerRes.data);
       if (vehRes.success && Array.isArray(vehRes.data)) {
-        setMyVehicles(vehRes.data.filter((v) => v.saleStatus !== "withdrawn"));
-      }
+        setMyVehicles(vehRes.data.filter((v) => v.saleStatus !== "withdrawn" || v.listingStatus === "draft"));
+        setInventoryError("");
+      } else setInventoryError(vehRes.error || "Could not load your listings.");
       if (bidsRes.success && Array.isArray(bidsRes.data)) {
         setBidsCount(bidsRes.data.length);
       }
@@ -94,10 +114,12 @@ export default function ProfileScreen() {
         setKycStatus(kycRes.data);
       }
     } finally {
-      setLoadingData(false);
-      setRefreshing(false);
+      if (generation === loadGeneration.current) {
+        setLoadingData(false);
+        setRefreshing(false);
+      }
     }
-  }, [isAuthenticated, user?.userType]);
+  }, [isAuthenticated, user?.userType, dealerWorkspace]);
 
   useFocusEffect(useCallback(() => {
     if (isAuthenticated) {
@@ -111,7 +133,20 @@ export default function ProfileScreen() {
     }
   }, [isAuthenticated, loadProfileData]));
 
+  useFocusEffect(useCallback(() => {
+    if (!isAuthenticated || !foreground || (user?.userType !== "dealer" && !dealerWorkspace)) return;
+    void loadProfileData();
+    return subscribe((event) => {
+      if (event.type === "dealer_verification") void loadProfileData();
+    });
+  }, [dealerWorkspace, foreground, isAuthenticated, loadProfileData, subscribe, user?.userType]));
+
   const handleSubmitListing = async (vehicle: Vehicle) => {
+    if (tradeStatus === "pending") return;
+    if (tradeStatus === "rejected" || tradeStatus === "not_submitted") {
+      setTradeOpen(true);
+      return;
+    }
     try {
       setBusyVehicleId(vehicle.id);
       const res = await vehicleService.submitVehicle(vehicle.id);
@@ -120,6 +155,11 @@ export default function ProfileScreen() {
         await loadProfileData();
       } else {
         showToast("Cannot submit", res.error || "Check listing requirements.", "warning");
+        if (businessGateCodes.has(res.code || "")) {
+          if (res.code !== "trade_verification_pending") setTradeOpen(true);
+          await loadProfileData();
+        } else if (res.code !== "listing_not_editable") setFixId(vehicle.id);
+        else await loadProfileData();
       }
     } finally {
       setBusyVehicleId(null);
@@ -131,6 +171,7 @@ export default function ProfileScreen() {
       setBusyVehicleId(vehicle.id);
       const res = await vehicleService.withdrawVehicle(vehicle.id);
       if (res.success) {
+        setConfirmWithdraw(null);
         showToast("Withdrawn", "Listing moved back to draft.", "info");
         await loadProfileData();
       } else {
@@ -181,8 +222,10 @@ export default function ProfileScreen() {
 
   const memberSince = user.createdAt ? new Date(user.createdAt).getFullYear() : null;
   const verified = Boolean(user.isKycVerified || kycStatus?.isKycVerified);
+  const kycPending = !verified && kycStatus?.status === "pending";
+  const kycRejected = !verified && kycStatus?.status === "rejected";
   const compact = width < 360 || fontScale > 1.2;
-  const stackedActions = width < 320 || fontScale > 1.2;
+  const stackedActions = width < 340 || fontScale > 1.2;
 
   return (
     <View className="flex-1 bg-[#F6F7F3]">
@@ -219,7 +262,10 @@ export default function ProfileScreen() {
             {memberSince ? <Text style={styles.accountEmail}>Since {memberSince}</Text> : null}
             <View style={styles.accountBadges}>
               <Badge label={user.userType} tone={user.userType === "dealer" ? "warning" : "info"} />
-              <Badge label={verified ? "KYC Verified" : "KYC Needed"} tone={verified ? "success" : "neutral"} />
+              <Badge
+                label={verified ? "KYC verified" : kycPending ? "KYC under review" : kycRejected ? "KYC needs attention" : "KYC needed"}
+                tone={verified ? "success" : kycPending || kycRejected ? "warning" : "neutral"}
+              />
             </View>
           </View>
 
@@ -228,7 +274,7 @@ export default function ProfileScreen() {
               <Button title="Edit Profile" variant="secondary" size="sm" leftIcon="create-outline" onPress={() => setEditOpen(true)} />
             </View>
             <View style={stackedActions ? undefined : styles.accountAction}>
-              <Button title={verified ? "KYC Verified" : "Verify KYC"} variant="primary" size="sm"
+              <Button title={verified || kycPending ? "View KYC" : kycRejected ? "Update KYC" : "Verify KYC"} variant="secondary" size="sm"
                 leftIcon="shield-checkmark-outline" onPress={() => setKycOpen(true)} />
             </View>
           </View>
@@ -248,26 +294,38 @@ export default function ProfileScreen() {
           ))}
         </View>
 
-        <Button title="Review a purchase" variant="secondary" onPress={() => router.push("/OwnerReviews")} />
-        {dealer ? <DealerVerification key={`${dealer.id}:${verifyTrade || ""}`} initialOpen={verifyTrade === "1"} dealer={dealer} onUpdated={loadProfileData} /> : null}
+        {user.userType === "dealer" ? <View className="flex-row flex-wrap gap-2 mb-3">
+          <Button title="Dealership insights" variant="secondary" onPress={() => router.push({ pathname: "/Tools", params: { section: "insights" } })} />
+          <Button title="Inspection bookings" variant="secondary" onPress={() => router.push({ pathname: "/Tools", params: { section: "inspections" } })} />
+        </View> : null}
+        {user.userType === "admin" ? <Button title="Admin workspace" variant="secondary"
+          onPress={() => router.push("/admin")} /> : null}
+        <View style={styles.reviewAction}>
+          <Button title="Review a purchase" variant="secondary" size="sm" rightIcon="chevron-forward" onPress={() => router.push("/OwnerReviews")} />
+        </View>
+        {user.userType === "dealer" || dealerWorkspace ? <DealerVerification dealer={dealer} onOpen={() => setTradeOpen(true)} /> : null}
+        {user.userType === "dealer" ? <View className="flex-row flex-wrap gap-2 mb-3">
+          {dealerWorkspace ? <Button title="Inbox" variant="secondary" size="sm" onPress={() => router.push({ pathname: "/chat", params: { mode: "inbox" } })} /> : null}
+          {!dealerWorkspace ? <Button title="Dealer workspace" variant="secondary" size="sm" onPress={() => router.push("/dealer")} /> : null}
+          <Button title="Dealer KYC" variant="secondary" size="sm" onPress={() => router.push("/dealer/kyc")} />
+        </View> : null}
         {dealer && user.userType === "dealer" ? <DealerReferrals key={dealer.id} /> : null}
 
         {/* My Listings */}
-        <FadeInSlide index={2} className="mb-5">
+        <FadeInSlide index={2} style={styles.listingsSection}>
+          {inventoryError ? <View className="mb-3 gap-2"><Text accessibilityRole="alert" className="text-red-800">{inventoryError}</Text>
+            <Button title="Retry listings" variant="secondary" size="sm" onPress={() => void loadProfileData()} /></View> : null}
           <View className="flex-row items-center justify-between gap-2 mb-3">
             <View className="flex-1 min-w-0">
-              <Text className="text-lg font-black text-slate-900">My Listings</Text>
-              <Text className="text-xs text-slate-500">
+              <Text accessibilityRole="header" className="text-lg font-extrabold text-market-ink">My Listings</Text>
+              <Text className="text-xs text-market-muted">
                 Manage drafts, approvals, and live listings
               </Text>
             </View>
-            <ScalePressable
-              onPress={() => router.push("/(drawer)/(tabs)/Sell")}
-              accessibilityLabel="New listing"
-              className="bg-slate-900 min-h-[44px] justify-center px-3.5 py-2 rounded-full"
-            >
-              <Text className="text-white text-xs font-bold">+ New</Text>
-            </ScalePressable>
+            {myVehicles.length > 0 ? (
+              <Button title={dealerWorkspace ? "List a vehicle" : "New listing"} variant="secondary" size="sm" leftIcon="add"
+                onPress={() => dealerWorkspace ? router.push(chatEntry("I want to sell my car")) : router.push("/Sell")} />
+            ) : null}
           </View>
 
           {loadingData && myVehicles.length === 0 ? (
@@ -276,15 +334,15 @@ export default function ProfileScreen() {
             <EmptyState
               icon="car-sport-outline"
               title="No listings yet"
-              description="List your car or bike with AI spec detection in under 2 minutes."
-              actionLabel="Sell Vehicle"
+              description="Create a listing for a car or bike you want to sell."
+              actionLabel="Create a listing"
               onAction={() => router.push("/(drawer)/(tabs)/Sell")}
             />
           ) : (
             myVehicles.map((v) => {
               const title = v.title || `${v.year} ${v.brand} ${v.model}`.trim();
-              const img = v.images?.[0] || FALLBACK_VEHICLE_IMAGE;
-              const status = v.listingStatus || "draft";
+              const photo = v.images?.find((image) => image.trim());
+              const status = v.listingStatus || (v.isActive ? "live" : "draft");
               const busy = busyVehicleId === v.id;
 
               return (
@@ -302,11 +360,7 @@ export default function ProfileScreen() {
                     }
                     className="flex-row gap-3.5"
                   >
-                    <Image
-                      source={{ uri: img }}
-                      className="w-24 h-24 rounded-2xl bg-slate-100"
-                      resizeMode="cover"
-                    />
+                    <ListingPhoto uri={photo} label={title} style={styles.listingPhoto} />
                     <View className="flex-1 justify-between">
                       <View className="flex-row items-start justify-between gap-2">
                         <Text className="text-sm font-extrabold text-slate-900 flex-1" numberOfLines={2}>
@@ -331,9 +385,9 @@ export default function ProfileScreen() {
 
                   {v.saleStatus !== "sold" ? (
                   <View className="flex-row flex-wrap gap-2 mt-3 pt-3 border-t border-slate-100">
-                    <Button title="Edit listing" size="sm" variant="secondary" disabled={busy} onPress={() => setListingEditor({ vehicle: v, recordSale: false })} />
+                    <Button title={status === "draft" || status === "rejected" ? "Fix and submit" : "Edit"} size="sm" variant="secondary" disabled={busy} onPress={() => setFixId(v.id)} />
                     {status === "live" ? (
-                      <Button title="Record sale" size="sm" variant="secondary" disabled={busy} onPress={() => setListingEditor({ vehicle: v, recordSale: true })} />
+                      <Button title="Record sale" size="sm" variant="secondary" disabled={busy} onPress={() => setListingEditor({ vehicle: v })} />
                     ) : null}
                     {status === "live" && v.saleStatus === "available" && v.saleType !== "auction" &&
                       (user.userType === "admin" || (user.userType === "dealer" && dealer?.verification?.status === "verified")) ? (
@@ -342,7 +396,8 @@ export default function ProfileScreen() {
                     {(status === "draft" || status === "rejected") ? (
                       <View className="flex-1">
                         <Button
-                          title="Submit"
+                          title={tradeStatus === "pending" ? "Waiting for business verification" : tradeStatus === "rejected" ? "Fix business details" : tradeStatus === "not_submitted" ? "Verify business to submit" : "Submit for verification"}
+                          disabled={tradeStatus === "pending"}
                           variant="primary"
                           size="sm"
                           loading={busy}
@@ -356,7 +411,7 @@ export default function ProfileScreen() {
                           variant="secondary"
                           size="sm"
                           loading={busy}
-                          onPress={() => void handleWithdrawListing(v)}
+                          onPress={() => setConfirmWithdraw(v)}
                         />
                       </View>
                     )}
@@ -461,7 +516,14 @@ export default function ProfileScreen() {
         router.push({ pathname: "/auction/[id]", params: { id } });
       }} /> : null}
 
-      {listingEditor ? <ListingEditor {...listingEditor} onClose={() => setListingEditor(null)} onSaved={loadProfileData} /> : null}
+      {listingEditor ? <RecordSaleDialog vehicle={listingEditor.vehicle} onClose={() => setListingEditor(null)} onSaved={loadProfileData} /> : null}
+      {fixId ? <ListingEditor key={fixId} id={fixId} verification={tradeStatus} onVerify={() => setTradeOpen(true)}
+        onClose={() => { setFixId(undefined); if (fix) router.setParams({ fix: undefined }); }} onSaved={loadProfileData} /> : null}
+      {tradeOpen ? <TradeVerificationDialog dealer={dealer} onClose={() => setTradeOpen(false)} onSubmitted={loadProfileData} /> : null}
+      <ConfirmDialog visible={Boolean(confirmWithdraw)} title="Withdraw listing?" destructive confirmLabel="Withdraw"
+        description="This listing will return to private draft. Buyers will no longer see it or be able to book it. Existing buyer commitments may close."
+        loading={Boolean(busyVehicleId)} onCancel={() => setConfirmWithdraw(null)}
+        onConfirm={() => { if (confirmWithdraw) void handleWithdrawListing(confirmWithdraw); }} />
 
       <ConfirmDialog
         visible={Boolean(confirmDelete)}
@@ -490,6 +552,9 @@ const styles = StyleSheet.create({
   accountActions: { flexDirection: "row", gap: 8 },
   stackedActions: { flexDirection: "column" },
   accountAction: { flex: 1, minWidth: 0 },
+  reviewAction: { marginBottom: 16 },
+  listingsSection: { marginBottom: 20 },
+  listingPhoto: { width: 96, height: 96, borderRadius: 16 },
   stats: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 18 },
   stat: { flexGrow: 1, flexBasis: 0, alignItems: "center", justifyContent: "center", gap: 2, paddingHorizontal: 4, paddingVertical: 10, backgroundColor: Market.surface, borderWidth: 1, borderColor: Market.line, borderRadius: 12 },
   compactStat: { flexBasis: "46%" },

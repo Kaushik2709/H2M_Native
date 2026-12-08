@@ -36,8 +36,10 @@ function identityReview(row: KycRow, kind: "user" | "dealer"): Review {
   ] };
 }
 
-export function AdminDocumentReview() {
+export function AdminDocumentReview({ onRecordCheck }: { onRecordCheck: (vehicleId: string) => void }) {
   const [rows, setRows] = useState<Review[]>([]);
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<"all" | Review["kind"]>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [decision, setDecision] = useState<{ row: Review; approve: boolean }>();
@@ -80,13 +82,23 @@ export function AdminDocumentReview() {
     } else setError(result.error || "Could not record the decision.");
   };
 
+  const filtered = rows.filter((row) => (kind === "all" || row.kind === kind)
+    && `${row.title} ${row.id}`.toLowerCase().includes(query.trim().toLowerCase()));
   return (
-    <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 800, alignSelf: "center", padding: 18, gap: 12 }}>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ width: "100%", maxWidth: 800, alignSelf: "center", padding: 18, gap: 12 }}>
       <Text accessibilityRole="header" className="text-xl font-bold text-slate-950">Verification review</Text>
       {error ? <Text accessibilityRole="alert" className="text-red-800">{error}</Text> : null}
       {loading ? <Text>Loading submissions…</Text> : rows.length === 0 && !error ? <Text>No submissions awaiting review.</Text> : null}
+      <TextInput accessibilityLabel="Search review queue" placeholder="Search review queue" value={query}
+        onChangeText={setQuery} className="rounded-xl border border-slate-200 bg-white p-3" />
+      <View className="flex-row flex-wrap gap-2">
+        {(["all", "listing", "dealer", "user"] as const).map((value) => <Button key={value}
+          title={{ all: "All", listing: "Listings", dealer: "Dealers", user: "Buyers" }[value]} size="sm"
+          variant={kind === value ? "primary" : "secondary"} onPress={() => setKind(value)} />)}
+      </View>
+      {!loading && rows.length > 0 && !filtered.length ? <Text>No matching submissions.</Text> : null}
       {!loading ? <Button title="Refresh submissions" variant="secondary" onPress={() => void load()} /> : null}
-      {rows.map((row) => (
+      {filtered.map((row) => (
         <View key={`${row.kind}:${row.id}`} className="gap-3 rounded-2xl border border-slate-200 bg-white p-4">
           <Text className="font-bold text-slate-950">{row.title}</Text>
           <Text className="text-slate-600">{row.kind === "listing" ? "Listing approval" : row.kind === "dealer" ? "Dealer identity" : "Buyer identity"}</Text>
@@ -95,6 +107,8 @@ export function AdminDocumentReview() {
           </View>
           {!row.documents.some((document) => document.url) ? <Text className="text-slate-600">No supporting document attached.</Text> : null}
           <View className="flex-row flex-wrap gap-2">
+            {row.kind === "listing" ? <Button title="Vehicle record checks" variant="secondary" size="sm"
+              onPress={() => onRecordCheck(row.id)} /> : null}
             <Button title="Approve" size="sm" onPress={() => { setError(""); setDecision({ row, approve: true }); }} />
             <Button title="Reject" size="sm" variant="secondary" onPress={() => { setError(""); setReason(""); setDecision({ row, approve: false }); }} />
           </View>
