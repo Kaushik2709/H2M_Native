@@ -2,6 +2,8 @@
 
 This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
 
+> **Hand2Mart docs:** [docs/mobile-parity](docs/mobile-parity/README.md) covers what the app still needs to match the web app and API: the design document (brand, opening animation, CTA accents, missing screens) and the technical document (web app structure, API contracts, gap register, plan).
+
 ## Get started
 
 1. Install dependencies
