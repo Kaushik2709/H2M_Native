@@ -21,7 +21,7 @@ export function ChatAttachmentPicker({ fileName, label = "Attach photo or PDF", 
         style={({ pressed }) => [styles.pick, (pressed || disabled || picking) && styles.dim]}
       >
         <Ionicons aria-hidden name="attach-outline" color={Market.green} size={19} />
-        <Text style={styles.label}>{picking ? "Selecting…" : label}</Text>
+        {picking?<Text style={styles.label}>Selecting…</Text>:null}
       </NativePressable>
       {fileName ? (
         <View style={styles.file}>
@@ -39,8 +39,8 @@ export function ChatAttachmentPicker({ fileName, label = "Attach photo or PDF", 
 }
 
 const styles = StyleSheet.create({
-  container: { gap: 4 },
-  pick: { minHeight: 44, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 8, gap: 4 },
+  container: { gap: 4, flexShrink: 1, maxWidth: "48%" },
+  pick: { minWidth:44, justifyContent:"center",minHeight: 44, alignSelf: "flex-start", flexDirection: "row", alignItems: "center", paddingHorizontal: 8, gap: 4 },
   label: { color: Market.green, fontWeight: "700", fontSize: 13 },
   file: { minHeight: 44, flexDirection: "row", alignItems: "center", backgroundColor: Market.light, borderRadius: 8, paddingLeft: 10 },
   fileName: { flex: 1, minWidth: 0, color: Market.ink },

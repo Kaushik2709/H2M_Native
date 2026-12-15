@@ -49,7 +49,7 @@ export const Input: React.FC<InputProps> = ({
             setFocused(false);
             props.onBlur?.(e);
           }}
-          className="flex-1 text-sm font-medium text-slate-900"
+          className="flex-1 text-sm font-sans text-market-ink"
           placeholderTextColor={props.placeholderTextColor ?? Market.muted}
         />
       </View>

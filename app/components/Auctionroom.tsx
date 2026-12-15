@@ -5,19 +5,17 @@ import {
   Text,
   Image,
   ScrollView,
-  FlatList,
   TouchableOpacity,
   TextInput,
   ActivityIndicator,
   Alert,
-  Dimensions,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { auctionService, Auction, Bid } from "../../services/auction.service";
 import { useAuctionSocket } from "../../hooks/useAuctionSocket";
 
-const WINDOW_WIDTH = Dimensions.get("window").width;
 
 const AuctionRoom = () => {
   const { id } = useLocalSearchParams() as { id?: string };
@@ -119,16 +117,14 @@ const AuctionRoom = () => {
     }
   };
 
-  const handlePlaceBid = async () => {
-    if (!auction) return;
-    const val = parseInt(bidAmount, 10);
-    if (!val || val <= auction.currentBid) {
-      return Alert.alert(
-        "Invalid Bid",
-        `Bid must be higher than current bid of ₹${auction.currentBid.toLocaleString()}`,
-      );
-    }
+  const currentPrice = auction?.currentBid || auction?.startingPrice || 0;
+  const increment = auction?.bidIncrement || 1000;
+  const minimum = currentPrice + increment;
+  const val = Number(bidAmount);
+  const canBid = Number.isSafeInteger(val) && val >= minimum && !isPlacingBid;
 
+  const handlePlaceBid = async () => {
+    if (!auction || !canBid) return;
     setIsPlacingBid(true);
     try {
       const response = await auctionService.placeBid(auction.id, val);
@@ -198,7 +194,7 @@ const AuctionRoom = () => {
   };
 
   const progressPercentage = useMemo(() => {
-    if (!auction) return 0;
+    if (!auction || auction.startingPrice <= 0) return 0;
     const pct =
       ((auction.currentBid - auction.startingPrice) / auction.startingPrice) *
       100;
@@ -207,7 +203,7 @@ const AuctionRoom = () => {
 
   if (id && loading) {
     return (
-      <SafeAreaView className="flex-1 justify-center items-center bg-gray-50">
+      <SafeAreaView edges={["left", "bottom", "right"]} className="flex-1 justify-center items-center bg-gray-50">
         <ActivityIndicator size="large" />
         <Text className="mt-3 text-gray-600">Loading auction details...</Text>
       </SafeAreaView>
@@ -216,14 +212,14 @@ const AuctionRoom = () => {
 
   if (!id || !auction) {
     return (
-      <SafeAreaView className="flex-1 justify-center items-center bg-gray-50">
+      <SafeAreaView edges={["left", "bottom", "right"]} className="flex-1 justify-center items-center bg-gray-50">
         <Text className="text-lg font-bold">Auction Not Found</Text>
         <Text className="mt-2 text-gray-500">
           {id ? "The requested auction could not be found." : "Choose an auction to open its bidding room."}
         </Text>
         <TouchableOpacity
           accessibilityRole="button"
-          className="mt-4 bg-blue-600 min-h-[44px] justify-center px-4 py-2 rounded"
+          className="mt-4 bg-market-primary min-h-[44px] justify-center px-4 py-2 rounded"
           onPress={() => router.replace("/(drawer)/(tabs)/Auction")}
         >
           <Text className="text-white font-semibold">Back to Auctions</Text>
@@ -232,22 +228,30 @@ const AuctionRoom = () => {
     );
   }
 
-  const vehicleId = auction.vehicle?.id;
+  const vehicleId = auction.vehicle?.id || auction.vehicleId;
+  const registration = auction.vehicle?.registration;
+  const history = [
+    ["Service records", registration?.serviceHistoryAvailable == null ? null : registration.serviceHistoryAvailable ? "Available" : "Unavailable"],
+    ["Accident history", registration?.accidentHistory == null ? null : registration.accidentHistory ? "Reported" : "None reported"],
+    ["Owners", registration?.numberOfOwners],
+  ];
+  const documents = [
+    ["Registration certificate", registration?.rcStatus?.replaceAll("_", " ") || (registration?.rcOnFile ? "On file" : null)],
+    ["Insurance", registration?.insuranceType],
+    ["Insurance valid until", registration?.insuranceValidUntil],
+  ];
   const sellerName = auction.vehicle?.dealer?.dealershipName || auction.vehicle?.dealershipName;
   const sellerRating = auction.vehicle?.dealer?.rating ?? auction.vehicle?.dealerRating;
 
   return (
-    <SafeAreaView className="flex-1 bg-gray-50">
+    <SafeAreaView edges={["left", "bottom", "right"]} className="flex-1 bg-gray-50">
       <ScrollView
         contentContainerStyle={{ paddingBottom: 40 }}
         className="px-3"
       >
         {/* Header */}
         <View className="bg-white rounded-md mt-3 p-3 flex-row items-center justify-between border border-gray-100">
-          <TouchableOpacity onPress={() => router.back()}>
-            <Text className="text-blue-600 font-semibold">← Back</Text>
-          </TouchableOpacity>
-          <Text className="text-lg font-bold text-center flex-1 mx-2">
+          <Text className="text-lg font-bold flex-1 mr-2">
             {auction.vehicle?.title || "Auction"}
           </Text>
           <View className="flex-row items-center gap-2">
@@ -261,17 +265,17 @@ const AuctionRoom = () => {
 
         {/* Images */}
         <View className="bg-white rounded-md mt-4 overflow-hidden">
-          <Image
-            source={{
-              uri:
-                auction.vehicle?.images?.[currentImageIndex] ||
-                "https://via.placeholder.com/800x600.png?text=No+Image",
-            }}
-            style={{ width: "100%", height: 220 }}
-            resizeMode="cover"
-          />
+          {auction.vehicle?.images?.[currentImageIndex] ? (
+            <Image source={{ uri: auction.vehicle.images[currentImageIndex] }}
+              style={{ width: "100%", height: 220 }} resizeMode="cover" />
+          ) : (
+            <View className="bg-market-light h-44 items-center justify-center gap-2">
+              <Ionicons name="image-outline" size={30} color="#5E6678" />
+              <Text className="text-market-muted font-semibold">Photo unavailable</Text>
+            </View>
+          )}
           {auction.vehicle?.images && auction.vehicle.images.length > 1 && (
-            <View className="flex-row justify-center px-2 py-2 space-x-2">
+            <View className="flex-row flex-wrap justify-center px-2 py-2 gap-2">
               {auction.vehicle.images.map((img: string, i: number) => (
                 <TouchableOpacity
                   key={i}
@@ -281,12 +285,12 @@ const AuctionRoom = () => {
                     source={{ uri: img }}
                     style={{
                       width: 54,
-                      height: 40,
+                      height: 44,
                       borderRadius: 6,
                       opacity: i === currentImageIndex ? 1 : 0.6,
                       borderWidth: i === currentImageIndex ? 2 : 0,
                       borderColor:
-                        i === currentImageIndex ? "#0b5cff" : "transparent",
+                        i === currentImageIndex ? "#2463EB" : "transparent",
                     }}
                   />
                 </TouchableOpacity>
@@ -297,15 +301,18 @@ const AuctionRoom = () => {
 
         {/* Tabs */}
         <View className="bg-white rounded-md mt-4 overflow-hidden">
-          <View className="flex-row border-b border-gray-100">
+          <View accessibilityRole="tablist" className="flex-row flex-wrap border-b border-gray-100">
             {["details", "inspection", "history", "documents"].map((t) => (
               <TouchableOpacity
                 key={t}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: activeTab === t }}
+                style={{ flexBasis: "50%" }}
                 onPress={() => setActiveTab(t)}
-                className={`flex-1 py-3 items-center ${activeTab === t ? "border-b-2 border-blue-600" : ""}`}
+                className={`grow px-3 min-h-[44px] justify-center items-center ${activeTab === t ? "border-b-2 border-market-primary" : ""}`}
               >
                 <Text
-                  className={`${activeTab === t ? "text-blue-600 font-bold" : "text-gray-700"}`}
+                  className={`${activeTab === t ? "text-market-primary font-bold" : "text-gray-700"}`}
                 >
                   {t.charAt(0).toUpperCase() + t.slice(1)}
                 </Text>
@@ -392,41 +399,14 @@ const AuctionRoom = () => {
               </View>
             )}
 
-            {activeTab === "history" && (
+            {(activeTab === "history" || activeTab === "documents") && (
               <View>
-                <View className="flex-row justify-between py-2 border-b border-gray-100">
-                  <Text>Service Records</Text>
-                  <Text>Available</Text>
-                </View>
-                <View className="flex-row justify-between py-2 border-b border-gray-100">
-                  <Text>Accident History</Text>
-                  <Text>Clean</Text>
-                </View>
-                <View className="flex-row justify-between py-2 border-b border-gray-100">
-                  <Text>Previous Owners</Text>
-                  <Text>1</Text>
-                </View>
-              </View>
-            )}
-
-            {activeTab === "documents" && (
-              <View>
-                <View className="flex-row justify-between py-2 border-b border-gray-100">
-                  <Text>RC</Text>
-                  <Text>Verified</Text>
-                </View>
-                <View className="flex-row justify-between py-2 border-b border-gray-100">
-                  <Text>Insurance</Text>
-                  <Text>Valid</Text>
-                </View>
-                <View className="flex-row justify-between py-2 border-b border-gray-100">
-                  <Text>PUC</Text>
-                  <Text>Valid</Text>
-                </View>
-                <View className="flex-row justify-between py-2 border-b border-gray-100">
-                  <Text>NOC</Text>
-                  <Text>Available</Text>
-                </View>
+                {(activeTab === "history" ? history : documents).map(([label, value]) => (
+                  <View key={label} className="flex-row flex-wrap justify-between gap-2 py-2 border-b border-market-line">
+                    <Text className="text-market-muted">{label}</Text>
+                    <Text className="font-semibold text-market-ink capitalize">{value ?? "Not provided"}</Text>
+                  </View>
+                ))}
               </View>
             )}
           </View>
@@ -435,15 +415,10 @@ const AuctionRoom = () => {
         {/* Bid History */}
         <View className="bg-white rounded-md mt-4 p-3">
           <Text className="font-extrabold">Bid History ({bids.length})</Text>
-          <FlatList
-            data={bids}
-            keyExtractor={(item) =>
-              item.id || `${item.auctionId}-${item.amount}-${item.createdAt}`
-            }
-            className="mt-2"
-            renderItem={({ item }) => (
-              <View className="flex-row justify-between py-3 border-b border-gray-100">
-                <View>
+          {bids.length ? bids.map((item) => (
+              <View key={item.id || [item.auctionId, item.amount, item.createdAt].join("-")}
+                className="flex-row gap-2 justify-between py-3 border-b border-gray-100">
+                <View className="flex-1">
                   <Text className="font-semibold">
                     {item.bidder?.firstName || "Unknown"}{" "}
                     {item.bidder?.lastName || ""}
@@ -453,7 +428,7 @@ const AuctionRoom = () => {
                   </Text>
                 </View>
                 <View className="items-end">
-                  <Text className="font-extrabold text-blue-600">
+                  <Text className="font-extrabold text-market-primary">
                     {formatPrice(item.amount)}
                   </Text>
                   {item.isWinning && (
@@ -461,13 +436,9 @@ const AuctionRoom = () => {
                   )}
                 </View>
               </View>
+            )) : (
+              <Text className="text-gray-500 text-center py-4">No bids yet</Text>
             )}
-            ListEmptyComponent={
-              <Text className="text-gray-500 text-center py-4">
-                No bids yet
-              </Text>
-            }
-          />
         </View>
 
         {/* Timer / Stats / Place Bid */}
@@ -484,19 +455,19 @@ const AuctionRoom = () => {
 
         <View className="bg-white rounded-md mt-4 p-4 items-center">
           <Text className="font-extrabold text-center">
-            Current Highest Bid
+            {auction.currentBid ? "Current highest bid" : "Starting price"}
           </Text>
-          <Text className="text-2xl font-extrabold text-blue-600 mt-2">
-            {formatPrice(auction.currentBid)}
+          <Text className="text-2xl font-extrabold text-market-primary mt-2">
+            {formatPrice(currentPrice)}
           </Text>
 
           <View
-            style={{ width: WINDOW_WIDTH - 48 }}
+            style={{ width: "100%" }}
             className="bg-gray-200 h-2 rounded-full overflow-hidden mt-3"
           >
             <View
               style={{ width: `${progressPercentage}%`, height: 8 }}
-              className="bg-blue-600 rounded-full"
+              className="bg-market-primary rounded-full"
             />
           </View>
 
@@ -520,20 +491,15 @@ const AuctionRoom = () => {
             <Text className="font-extrabold">Place Your Bid</Text>
             <TextInput
               keyboardType="numeric"
-              placeholder={`Minimum: ₹${((auction.currentBid || auction.startingPrice) + 1000).toLocaleString()}`}
+              placeholder={"Minimum: " + formatPrice(minimum)}
               value={bidAmount}
               onChangeText={setBidAmount}
               className="border border-gray-200 rounded p-3 mt-3"
             />
             <TouchableOpacity
-              className={`mt-3 rounded p-3 ${isPlacingBid || !bidAmount || parseInt(bidAmount) <= (auction.currentBid || auction.startingPrice) ? "bg-blue-400" : "bg-blue-600"}`}
+              className={canBid ? "mt-3 rounded-full p-3 bg-market-primary" : "mt-3 rounded-full p-3 bg-market-muted"}
               onPress={handlePlaceBid}
-              disabled={
-                isPlacingBid ||
-                !bidAmount ||
-                parseInt(bidAmount) <=
-                  (auction.currentBid || auction.startingPrice)
-              }
+              disabled={!canBid}
             >
               <Text className="text-white font-bold text-center">
                 {isPlacingBid ? "Placing Bid..." : "Place Bid"}
@@ -578,7 +544,7 @@ const AuctionRoom = () => {
               </TouchableOpacity>
             )}
             <Text className="text-xs text-gray-500 text-center mt-2">
-              Minimum increment: ₹1,000
+              Minimum increment: {formatPrice(increment)}
             </Text>
           </View>
         )}
@@ -606,10 +572,6 @@ const AuctionRoom = () => {
             <View className="flex-row justify-between py-2 border-b border-gray-100">
               <Text>Total Bids:</Text>
               <Text>{auction.totalBids}</Text>
-            </View>
-            <View className="flex-row justify-between py-2 border-b border-gray-100">
-              <Text>Unique Bidders:</Text>
-              <Text>{Math.min(auction.totalBids, 8)}</Text>
             </View>
             <View className="flex-row justify-between py-2 border-b border-gray-100">
               <Text>Started:</Text>

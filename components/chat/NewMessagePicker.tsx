@@ -106,7 +106,7 @@ export function NewMessagePicker({ userId, onClose, onSelect }: Props) {
                 onPress={() => void openConversation(vehicle)}
                 className="flex-row items-center gap-3 px-2 py-3 border-b border-slate-100"
               >
-                <Ionicons name="chatbubble-outline" size={19} color="#1D4ED8" />
+                <Ionicons name="chatbubble-outline" size={19} color="#1B48C5" />
                 <View className="flex-1">
                   <Text className="font-bold text-slate-900">{vehicle.title}</Text>
                   <Text className="text-xs text-slate-600 mt-0.5">{connectingId === vehicle.id ? "Opening conversation…" : [vehicle.dealershipName, vehicle.city].filter(Boolean).join(" · ")}</Text>

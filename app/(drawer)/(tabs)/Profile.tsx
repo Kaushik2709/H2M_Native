@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { canSell, WAITLIST_NAV_LABEL } from "@/lib/closed-launch";
 import { chatEntry } from "@/utils/chat-entry";
 import {
   Image,
@@ -79,6 +80,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
   const [fixId, setFixId] = useState(fix);
   const [inventoryError, setInventoryError] = useState("");
   const tradeStatus = dealerVerificationStatus(dealer);
+  const sellingEnabled = canSell(user);
   const loadGeneration = useRef(0);
 
   useEffect(() => { if (fix) setFixId(fix); }, [fix]);
@@ -91,7 +93,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
     try {
       setLoadingData(true);
       const [vehRes, bidsRes, bookRes, kycRes, dealerRes] = await Promise.all([
-        vehicleService.getMyVehicles(true),
+        sellingEnabled ? vehicleService.getMyVehicles(true) : { success: true, data: [], error: undefined },
         auctionService.getMyBids(1, 50),
         bookingService.getMyBookings(),
         kycService.getUserKycStatus(),
@@ -119,7 +121,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
         setRefreshing(false);
       }
     }
-  }, [isAuthenticated, user?.userType, dealerWorkspace]);
+  }, [isAuthenticated, user?.userType, dealerWorkspace, sellingEnabled]);
 
   useFocusEffect(useCallback(() => {
     if (isAuthenticated) {
@@ -201,7 +203,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
 
   if (isLoading) {
     return (
-      <View className="flex-1 bg-[#F6F7F3] p-4 pt-8">
+      <View className="flex-1 bg-market-canvas p-4 pt-8">
         <ShimmerBlock height={170} borderRadius={28} />
         <ShimmerBlock height={90} borderRadius={20} style={{ marginTop: 16 }} />
       </View>
@@ -228,7 +230,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
   const stackedActions = width < 340 || fontScale > 1.2;
 
   return (
-    <View className="flex-1 bg-[#F6F7F3]">
+    <View className="flex-1 bg-market-canvas">
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: 40, width: "100%", maxWidth: 980, alignSelf: "center" }}
         showsVerticalScrollIndicator={false}
@@ -282,12 +284,12 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
 
         <View style={styles.stats}>
           {[
-            { label: "LISTINGS", value: myVehicles.length },
+            ...(sellingEnabled ? [{ label: "LISTINGS", value: myVehicles.length }] : []),
             { label: "MY BIDS", value: bidsCount },
             { label: "WISHLIST", value: wishlistItems.length },
             { label: "BOOKINGS", value: bookingsCount },
           ].map((stat) => (
-            <View key={stat.label} style={[styles.stat, compact && styles.compactStat]}>
+            <View key={stat.label} style={[styles.stat, sellingEnabled && compact && styles.compactStat]}>
               <Text style={styles.statValue}>{stat.value}</Text>
               <Text style={styles.statLabel}>{stat.label}</Text>
             </View>
@@ -311,7 +313,11 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
         </View> : null}
         {dealer && user.userType === "dealer" ? <DealerReferrals key={dealer.id} /> : null}
 
-        {/* My Listings */}
+        {!sellingEnabled ? (
+          <View style={styles.reviewAction}>
+            <Button title={WAITLIST_NAV_LABEL} variant="outline" onPress={() => router.push("/Sell")} />
+          </View>
+        ) : (
         <FadeInSlide index={2} style={styles.listingsSection}>
           {inventoryError ? <View className="mb-3 gap-2"><Text accessibilityRole="alert" className="text-red-800">{inventoryError}</Text>
             <Button title="Retry listings" variant="secondary" size="sm" onPress={() => void loadProfileData()} /></View> : null}
@@ -394,7 +400,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
                       <Button title="Create auction" variant="secondary" size="sm" disabled={busy} onPress={() => setAuctionVehicle(v)} />
                     ) : null}
                     {(status === "draft" || status === "rejected") ? (
-                      <View className="flex-1">
+                      <View style={styles.listingAction}>
                         <Button
                           title={tradeStatus === "pending" ? "Waiting for business verification" : tradeStatus === "rejected" ? "Fix business details" : tradeStatus === "not_submitted" ? "Verify business to submit" : "Submit for verification"}
                           disabled={tradeStatus === "pending"}
@@ -405,7 +411,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
                         />
                       </View>
                     ) : (
-                      <View className="flex-1">
+                      <View style={styles.listingAction}>
                         <Button
                           title="Withdraw"
                           variant="secondary"
@@ -415,7 +421,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
                         />
                       </View>
                     )}
-                    <View className="flex-1">
+                    <View style={styles.listingAction}>
                       <Button
                         title="Delete"
                         variant="danger"
@@ -431,6 +437,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
             })
           )}
         </FadeInSlide>
+        )}
 
         {/* Account Shortcuts */}
         <FadeInSlide index={3} className="bg-white rounded-3xl overflow-hidden border border-slate-100" style={Shadows.sm}>
@@ -478,7 +485,7 @@ export default function ProfileScreen({ dealerWorkspace = false }: { dealerWorks
                 <Ionicons
                   name={item.icon}
                   size={19}
-                  color={item.danger ? "#DC2626" : "#0F172A"}
+                  color={item.danger ? "#DC2626" : "#0F1729"}
                 />
               </View>
               <View className="flex-1">
@@ -547,12 +554,13 @@ const styles = StyleSheet.create({
   avatarInitial: { fontSize: 22, fontWeight: "800", color: Market.surface },
   accountName: { flex: 1, minWidth: 0, color: Market.surface, fontSize: 20, fontWeight: "800" },
   accountDetails: { gap: 6 },
-  accountEmail: { color: "#E3EDE6", fontSize: 13 },
+  accountEmail: { color: "#ECF2FD", fontSize: 13 },
   accountBadges: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   accountActions: { flexDirection: "row", gap: 8 },
   stackedActions: { flexDirection: "column" },
   accountAction: { flex: 1, minWidth: 0 },
   reviewAction: { marginBottom: 16 },
+  listingAction: { flexGrow: 1, flexBasis: 116 },
   listingsSection: { marginBottom: 20 },
   listingPhoto: { width: 96, height: 96, borderRadius: 16 },
   stats: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 18 },

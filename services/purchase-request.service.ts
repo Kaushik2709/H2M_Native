@@ -1,3 +1,4 @@
+import {requestRoute} from "./route-request";
 import { authService } from "./auth.service";
 import type { ApiResponse, PurchaseRequest } from "../types";
 
@@ -11,9 +12,20 @@ const makeRequest = async (
 };
 
 export const purchaseRequestService = {
+  getForVehicle: (id: string) =>
+    requestRoute<PurchaseRequest | null>({
+      path: `/api/purchase-requests/vehicle/${encodeURIComponent(id)}`,
+    }),
+  requestRcTransfer: (id: string) =>
+    requestRoute<PurchaseRequest>({
+      path: `/api/purchase-requests/${encodeURIComponent(id)}/rc-transfer`,
+      method: "POST",
+    }),
+
   createRequest: async (payload: {
     vehicleId: string;
     offeredPrice: number;
+    rcTransfer?:boolean;
     message?: string;
   }): Promise<ApiResponse<PurchaseRequest>> => {
     try {

@@ -49,7 +49,7 @@ function dealerAddress(row: AdminDealer) {
 }
 
 function Metric({ label, value, detail }: { label: string; value?: number; detail?: string }) {
-  return <View className="grow basis-[145px] gap-1 border-l-2 border-emerald-700 px-3 py-2">
+  return <View className="grow basis-[128px] gap-1 border-l-2 border-market-primary px-3 py-2">
     <Text className="text-sm font-semibold text-market-muted">{label}</Text>
     <Text className="text-2xl font-black text-market-ink">{value == null ? "—" : amount.format(value)}</Text>
     {detail ? <Text className="text-xs text-market-muted">{detail}</Text> : null}
@@ -196,11 +196,13 @@ export function AdminWorkspace() {
         <Metric label="Identity reviews" value={loading ? undefined : identityCount} />
         <Metric label="Marketplace vehicles" value={metrics.totalVehicles} />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-        {tabs.map(([key, label]) => <Button key={key} title={counts[key] ? `${label} · ${counts[key]}` : label}
+      <View accessibilityRole="tablist" className="flex-row flex-wrap gap-2">
+        {tabs.map(([key, label]) => <View key={key} style={{ flexGrow: 1, flexBasis: 138 }}>
+          <Button accessibilityRole="tab" title={counts[key] ? `${label} · ${counts[key]}` : label}
           accessibilityLabel={label} accessibilityState={{ selected: key === tab }} size="sm" variant={key === tab ? "primary" : "secondary"}
-          onPress={() => { setQuery(""); router.setParams({ tab: key }); }} />)}
-      </ScrollView>
+          onPress={() => { setQuery(""); router.setParams({ tab: key }); }} />
+        </View>)}
+      </View>
       {partial ? <View className="gap-2 rounded-xl bg-amber-50 p-3">
         <Text accessibilityRole="alert" className="text-amber-950">Some workspace data could not be loaded. Refresh to retry.</Text>
         <Button title="Retry" size="sm" variant="secondary" onPress={() => void refresh()} />

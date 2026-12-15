@@ -1,5 +1,7 @@
+import {IntroActive} from "@/components/motion/OpeningIntro";
+import {Button} from "@/components/ui/Button";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { openChatEntry } from "@/utils/chat-entry";
+import { chatEntry } from "@/utils/chat-entry";
 import { Keyboard, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
@@ -10,7 +12,7 @@ import { VehicleSearchSummary } from "@/components/vehicle/VehicleSearchSummary"
 import { ChoiceDialog, FilterButton, MarketAction } from "@/components/ui/MarketplaceControls";
 import { VehicleCard } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
-import { VehicleCardSkeleton } from "@/components/motion/MotionPrimitives";
+import { FadeInSlide, VehicleCardSkeleton } from "@/components/motion/MotionPrimitives";
 import { Market, MARKET_CITIES } from "@/constants/marketplace";
 import { vehicleService } from "@/services/vehicle.service";
 import { vehicleSpecsService } from "@/services/vehicle-specs.service";
@@ -41,8 +43,8 @@ export default function HomeScreen() {
   const cardWidth = (Math.min(Market.maxWidth, availableWidth) - gutter * 2 - (columns - 1) * 16) / columns;
   const listingLimit = wide ? DESKTOP_LIMIT : MOBILE_LIMIT;
   const stackFilters = !wide && (availableWidth < 300 || fontScale > 1.35);
-  const stackHelpActions = availableWidth - gutter * 2 < 292 || fontScale > 1.25;
-  const showHeroPhoto = availableWidth >= 350 && fontScale <= 1.35;
+  const intro=React.useContext(IntroActive);
+  const heroSize=wide?60:Math.min(48,availableWidth*.118);
 
   const [chosenType, setChosenType] = useState<VehicleType>();
   const [query, setQuery] = useState("");
@@ -182,116 +184,187 @@ export default function HomeScreen() {
       keyboardShouldPersistTaps="handled"
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
     >
-      {wide ? (
-        <View style={[styles.hero, styles.desktopHero]}>
-          <View style={[styles.heroCopy, { paddingHorizontal: width >= 1050 ? 48 : 32 }]}>
-            <Text accessibilityRole="header" style={[styles.heroTitle, { fontSize: width >= 1050 ? 62 : 47, lineHeight: width >= 1050 ? 68 : 53 }]}>Find your next <Text style={{ color: Market.lime }}>ride.</Text></Text>
-            <Text style={styles.heroDescription}>Browse used cars and bikes, compare listings, and follow live auctions.</Text>
-            <View style={styles.heroActions}>
-              <MarketAction label="Browse cars" icon="arrow-forward" tone="lime" onPress={() => router.push("/Cars")} />
-              <NativePressable accessibilityRole="button" accessibilityLabel="Browse bikes" onPress={() => router.push("/Bikes")} style={({ pressed }) => [styles.heroSecondary, { opacity: pressed ? 0.7 : 1 }]}>
-                <Text style={{ color: Market.surface, fontSize: 14, fontWeight: "700" }}>Browse bikes</Text>
-                <Ionicons aria-hidden name="arrow-forward" size={16} color={Market.lime} />
-              </NativePressable>
-            </View>
-          </View>
-          <Image source={heroPhoto} accessible={false} alt="" style={styles.desktopHeroImage} contentFit="cover" />
-        </View>
-      ) : (
-        <View style={[styles.hero, styles.mobileHero]}>
-          <View style={styles.mobileHeroCopy}>
-            <Text accessibilityRole="header" style={styles.mobileHeroTitle}>Find your next <Text style={{ color: Market.lime }}>ride.</Text></Text>
-            <Text style={styles.mobileHeroDescription}>Shop used cars and bikes.</Text>
-          </View>
-          {showHeroPhoto ? <Image source={heroPhoto} accessible={false} alt="" style={styles.mobileHeroImage} contentFit="cover" contentPosition={{ left: "64%" }} /> : null}
-        </View>
-      )}
-
-      <View style={[styles.searchPanel, { padding: wide ? 20 : 8, marginTop: wide ? 22 : 10 }]}>
-        <View style={[styles.typeRow, wide && styles.desktopTypeRow]}>
-          {vehicleTypes.map(({ type: choice, label, icon }) => {
-            const selected = choice === type;
-            return (
-              <NativePressable
-                key={choice}
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                accessibilityState={{ selected }}
-                aria-pressed={selected}
-                onPress={() => selectType(choice)}
-                style={({ pressed }) => [styles.typeButton, !wide && styles.mobileTypeButton, selected && styles.selectedType, pressed && { opacity: 0.75 }]}
+      {!intro && (
+        <FadeInSlide
+          duration={520}
+          offsetY={24}
+          style={{
+            flexDirection: wide ? "row" : "column",
+            alignItems: "center",
+            paddingVertical: wide ? 40 : 71,
+            gap: 24,
+          }}
+        >
+          <View style={{ width: wide ? "48%" : "100%", gap: 24, alignItems: "flex-start" }}>
+            <View className="flex-row items-center gap-2">
+              <View className="w-2 h-2 rounded-full bg-market-wa-strong" />
+              <Text
+                style={{
+                  fontFamily: "Inter_600SemiBold",
+                  fontSize: 12,
+                  letterSpacing: 2.2,
+                  color: Market.primaryStrong,
+                }}
               >
-                <Ionicons aria-hidden allowFontScaling={false} name={icon} size={19} color={selected ? Market.surface : Market.muted} />
-                <Text style={{ color: selected ? Market.surface : Market.ink, fontSize: 14, fontWeight: selected ? "800" : "600" }}>{label}</Text>
-              </NativePressable>
-            );
-          })}
-        </View>
-        <View style={{ gap: 8, flexDirection: wide ? "row" : "column" }}>
-          <View style={[styles.searchRow, wide && { flex: 2 }]}>
-            <View style={styles.searchField}>
-              {wide ? <Ionicons aria-hidden allowFontScaling={false} name="search-outline" size={19} color={Market.green} /> : null}
-              <TextInput
-                ref={queryInput}
-                style={[styles.searchInput, !wide && styles.mobileSearchInput]}
-                accessibilityLabel={`Search ${noun}`}
-                placeholder={wide ? `Describe the ${noun} you’re looking for` : "Make, model, or features"}
-                placeholderTextColor={Market.muted}
-                value={query}
-                onChangeText={setQuery}
-                onSubmitEditing={() => setSearch(query.trim())}
-                returnKeyType="search"
+                A CALMER WAY TO BUY USED
+              </Text>
+            </View>
+            <Text
+              accessibilityRole="header"
+              style={{
+                fontFamily: "InterTight_600SemiBold",
+                color: Market.ink,
+                fontSize: heroSize,
+                lineHeight: heroSize,
+                letterSpacing: -heroSize * 0.048,
+              }}
+            >
+              Find the right car. Just say what you need.
+            </Text>
+            <Text style={{ fontFamily: "Inter_400Regular", fontSize: 18, lineHeight: 31, color: Market.muted }}>
+              Hand2Mart pairs a live vehicle catalog with an in-app agent, so you can search, compare and close
+              without the usual noise.
+            </Text>
+            <View style={{ gap: 12, alignItems: "flex-start", marginTop: 12 }}>
+              <Button
+                title="Ask the buyer agent"
+                variant="wa"
+                leftIcon="chatbubble-outline"
+                onPress={() => router.push(chatEntry("buy"))}
               />
-              {query || search ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => { setQuery(""); setSearch(""); }} style={styles.clearSearch}>
-                  <Ionicons aria-hidden allowFontScaling={false} name="close" size={19} color={Market.muted} />
-                </Pressable>
-              ) : null}
-              {!wide ? (
-                <NativePressable accessibilityRole="button" accessibilityLabel="Search" onPress={() => { setSearch(query.trim()); Keyboard.dismiss(); }} style={({ pressed }) => [styles.mobileSubmit, pressed && { opacity: 0.75 }]}>
-                  <Ionicons aria-hidden allowFontScaling={false} name="search-outline" size={20} color={Market.surface} />
-                </NativePressable>
-              ) : null}
+              <Button title="Browse every car" variant="outline" onPress={() => router.push("/Cars")} />
             </View>
           </View>
-          <View style={{ flexDirection: stackFilters ? "column" : "row", gap: 8, ...(wide ? { flex: 2 } : {}) }}>
-            <FilterButton icon="location-outline" label="Filter by city" value={shownCity} onPress={() => setPicker("city")} />
-            <FilterButton icon="pricetag-outline" label="Filter by brand" value={shownBrand} onPress={showBrands} />
+          {wide && (
+            <Image
+              source={heroPhoto}
+              accessible={false}
+              style={{ flex: 1, height: 400, borderRadius: 24 }}
+              contentFit="cover"
+            />
+          )}
+        </FadeInSlide>
+      )}
+      <FadeInSlide
+        index={1}
+        key={String(intro)}
+        style={{
+          backgroundColor: Market.primary,
+          padding: 20,
+          marginHorizontal: wide ? 0 : -gutter,
+          borderRadius: wide ? 24 : 0,
+          gap: 14,
+        }}
+      >
+        <Text className="text-white font-semibold tracking-widest text-xs">TRY A NATURAL SEARCH</Text>
+        <View style={[styles.searchPanel, { padding: width < 360 ? 6 : 12 }]}>
+          <View style={[styles.typeRow, wide && styles.desktopTypeRow]}>
+            {vehicleTypes.map(({ type: choice, label, icon }) => {
+              const selected = choice === type;
+              return (
+                <NativePressable
+                  key={choice}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected }}
+                  aria-pressed={selected}
+                  onPress={() => selectType(choice)}
+                  style={({ pressed }) => [
+                    styles.typeButton,
+                    !wide && styles.mobileTypeButton,
+                    selected && styles.selectedType,
+                    pressed && { opacity: 0.75 },
+                  ]}
+                >
+                  <Ionicons
+                    aria-hidden
+                    allowFontScaling={false}
+                    name={icon}
+                    size={19}
+                    color={selected ? Market.surface : Market.muted}
+                  />
+                  <Text
+                    style={{
+                      color: selected ? Market.surface : Market.ink,
+                      fontSize: 14,
+                      fontWeight: selected ? "800" : "600",
+                    }}
+                  >
+                    {label}
+                  </Text>
+                </NativePressable>
+              );
+            })}
           </View>
-          {wide ? (
-            <NativePressable accessibilityRole="button" accessibilityLabel="Search" onPress={() => setSearch(query.trim())} style={({ pressed }) => [styles.submit, pressed && { opacity: 0.75 }]}>
-              <Text style={{ color: Market.surface, fontSize: 14, fontWeight: "800" }}>Search</Text>
-              <Ionicons aria-hidden name="arrow-forward" size={17} color={Market.lime} />
-            </NativePressable>
-          ) : null}
+          <View style={{ gap: 8, flexDirection: wide ? "row" : "column" }}>
+            <View style={[styles.searchRow, wide && { flex: 2 }]}>
+              <View style={styles.searchField}>
+                {wide ? (
+                  <Ionicons
+                    aria-hidden
+                    allowFontScaling={false}
+                    name="search-outline"
+                    size={19}
+                    color={Market.green}
+                  />
+                ) : null}
+                <TextInput
+                  ref={queryInput}
+                  style={[styles.searchInput, !wide && styles.mobileSearchInput]}
+                  accessibilityLabel={`Search ${noun}`}
+                  placeholder={wide ? `Describe the ${noun} you’re looking for` : "Make, model, or features"}
+                  placeholderTextColor={Market.muted}
+                  value={query}
+                  onChangeText={setQuery}
+                  onSubmitEditing={() => setSearch(query.trim())}
+                  returnKeyType="search"
+                />
+                {query || search ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear search"
+                    onPress={() => {
+                      setQuery("");
+                      setSearch("");
+                    }}
+                    style={styles.clearSearch}
+                  >
+                    <Ionicons aria-hidden allowFontScaling={false} name="close" size={19} color={Market.muted} />
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+            <View
+              style={{ flexDirection: stackFilters ? "column" : "row", gap: 8, ...(wide ? { flex: 2 } : {}) }}
+            >
+              <FilterButton
+                icon="location-outline"
+                label="Filter by city"
+                value={shownCity}
+                onPress={() => setPicker("city")}
+              />
+              <FilterButton
+                icon="pricetag-outline"
+                label="Filter by brand"
+                value={shownBrand}
+                onPress={showBrands}
+              />
+            </View>
+            <Button
+              title="Search"
+              variant="glow"
+              leftIcon="search-outline"
+              onPress={() => {
+                setSearch(query.trim());
+                Keyboard.dismiss();
+              }}
+            />
+          </View>
         </View>
-      </View>
-
-      <View style={[styles.helpActions, stackHelpActions && styles.stackedHelpActions]}>
-        <NativePressable
-          accessibilityRole="button"
-          accessibilityLabel="Ask the buyer agent"
-          onPress={() => void openChatEntry(router.push, "buy")}
-          style={({ pressed }) => [
-            styles.helpAction, !stackHelpActions && styles.helpActionColumn, styles.buyerHelpAction, pressed && styles.pressedHelpAction,
-          ]}
-        >
-          <Ionicons aria-hidden allowFontScaling={false} name="sparkles-outline" size={17} color={Market.green} />
-          <Text style={[styles.helpActionText, styles.buyerHelpText]}>Ask buyer agent</Text>
-        </NativePressable>
-        <NativePressable
-          accessibilityRole="button"
-          accessibilityLabel="How Hand2Mart works"
-          onPress={() => router.push("/agents")}
-          style={({ pressed }) => [
-            styles.helpAction, stackHelpActions ? styles.helpActionDividerTop : styles.helpActionColumn,
-            !stackHelpActions && styles.helpActionDividerStart, pressed && styles.pressedHelpAction,
-          ]}
-        >
-          <Ionicons aria-hidden allowFontScaling={false} name="information-circle-outline" size={17} color={Market.green} />
-          <Text style={styles.helpActionText}>How it works</Text>
-        </NativePressable>
-      </View>
+      </FadeInSlide>
+      <FadeInSlide index={2} key={"help" + intro}>
+        <Button title="How it works" variant="ghost" onPress={() => router.push("/agents")} />
+      </FadeInSlide>
 
       <View style={{ marginTop: wide ? 34 : 16 }}>
         <View style={[styles.sectionHeading, stackFilters && styles.stackedHeading]}>
@@ -376,45 +449,20 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { borderRadius: 20, overflow: "hidden", backgroundColor: Market.hero },
-  desktopHero: { flexDirection: "row" },
-  heroCopy: { width: "44%", paddingVertical: 44, justifyContent: "center", alignItems: "flex-start" },
-  desktopHeroImage: { flex: 1, minHeight: 362 },
-  mobileHero: { minHeight: 112, borderRadius: 16, flexDirection: "row" },
-  mobileHeroCopy: { flex: 1, minWidth: 0, justifyContent: "center", paddingHorizontal: 15, paddingVertical: 12, gap: 4 },
-  mobileHeroTitle: { color: Market.surface, fontSize: 27, fontWeight: "800", letterSpacing: -0.65 },
-  mobileHeroDescription: { color: "#D3E3D8", fontSize: 13 },
-  mobileHeroImage: { width: "38%", alignSelf: "stretch" },
-  heroTitle: { color: Market.surface, fontWeight: "800", letterSpacing: -2.8, maxWidth: 390 },
-  heroDescription: { color: "#D3E3D8", fontSize: 16, lineHeight: 24, marginTop: 14, maxWidth: 340 },
-  heroActions: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 23 },
-  heroSecondary: { minHeight: 44, paddingHorizontal: 13, paddingVertical: 7, borderWidth: 1, borderColor: "#527061", borderRadius: 10, flexDirection: "row", alignItems: "center", gap: 7 },
   searchPanel: { borderWidth: 1, borderColor: Market.line, borderRadius: 16, backgroundColor: Market.surface },
   typeRow: { flexDirection: "row", gap: 4, marginBottom: 8, padding: 4, borderRadius: 12, backgroundColor: Market.canvas },
   desktopTypeRow: { alignSelf: "flex-start" },
   typeButton: { minHeight: 44, minWidth: 0, flexDirection: "row", justifyContent: "center", alignItems: "center", paddingHorizontal: 12, paddingVertical: 6, gap: 7, borderRadius: 9 },
   mobileTypeButton: { flex: 1 },
-  selectedType: { backgroundColor: Market.forest },
+  selectedType: { backgroundColor: Market.ink },
   searchRow: { flexDirection: "row", gap: 8, minWidth: 0 },
   searchField: { flex: 1, minHeight: 50, minWidth: 0, paddingLeft: 12, gap: 9, borderWidth: 1, borderColor: Market.line, borderRadius: 10, flexDirection: "row", alignItems: "center" },
   searchInput: { minWidth: 0, flex: 1, minHeight: 48, paddingVertical: 8, paddingRight: 8, color: Market.ink, fontSize: 14 },
   clearSearch: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
-  submit: { minHeight: 50, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 18, backgroundColor: Market.forest, borderRadius: 10 },
   mobileSearchInput: { fontSize: 16, paddingRight: 0 },
-  mobileSubmit: { width: 44, height: 44, marginRight: 2, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 8, backgroundColor: Market.forest },
-  helpActions: { marginTop: 10, width: "100%", maxWidth: 428, flexDirection: "row", borderWidth: 1, borderColor: Market.line, borderRadius: 12, overflow: "hidden", backgroundColor: Market.surface },
-  stackedHelpActions: { flexDirection: "column" },
-  helpAction: { minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 7, paddingHorizontal: 10, paddingVertical: 8 },
-  helpActionColumn: { flex: 1, minWidth: 0 },
-  buyerHelpAction: { backgroundColor: Market.light },
-  helpActionDividerStart: { borderStartWidth: 1, borderColor: Market.line },
-  helpActionDividerTop: { borderTopWidth: 1, borderColor: Market.line },
-  pressedHelpAction: { backgroundColor: Market.line },
-  helpActionText: { flexShrink: 1, color: Market.ink, fontSize: 13, fontWeight: "600", textAlign: "center" },
-  buyerHelpText: { color: Market.forest, fontWeight: "700" },
   stackedHeading: { flexDirection: "column", alignItems: "flex-start", gap: 0 },
   sectionHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10, marginBottom: 14 },
-  sectionTitle: { color: Market.ink, fontWeight: "800", letterSpacing: -0.9 },
+  sectionTitle: { color: Market.ink, fontFamily:"InterTight_700Bold", letterSpacing: -0.9 },
   sectionDescription: { color: Market.muted, fontSize: 14, lineHeight: 20, marginTop: 3 },
   listingPlaceholder: { height: 182, borderRadius: 16, backgroundColor: Market.light },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 16 },

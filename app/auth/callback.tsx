@@ -68,8 +68,8 @@ export default function AuthCallback() {
   }, [params.code, params.error, refreshUser, router, showToast]);
 
   return (
-    <View className="flex-1 bg-[#F6F7F3] items-center justify-center px-6">
-      <ActivityIndicator size="large" color="#0F172A" />
+    <View className="flex-1 bg-market-canvas items-center justify-center px-6">
+      <ActivityIndicator size="large" color="#0F1729" />
       <Text className="text-slate-800 font-bold text-base mt-4">Completing sign-in…</Text>
       <Text className="text-slate-400 text-xs mt-1">Securing your Hand2Mart session</Text>
     </View>

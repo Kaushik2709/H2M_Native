@@ -1,72 +1,34 @@
 import React from "react";
-import {
-  ActivityIndicator,
-  Text,
-  View,
-  type PressableProps,
-} from "react-native";
+import { ActivityIndicator, Text, View, StyleSheet, type PressableProps } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
 import { Market } from "@/constants/marketplace";
 import { ScalePressable } from "@/components/motion/MotionPrimitives";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "dark";
-type ButtonSize = "sm" | "md" | "lg";
-
+const outline = "bg-white border border-market-line";
+const variants = {
+  primary: "bg-market-primary active:bg-market-primary-strong",
+  chip: "bg-market-surface2 border border-market-line",
+  glow: "bg-market-primary",
+  secondary: outline,
+  outline,
+  wa: "bg-market-wa active:bg-market-wa-strong",
+  ghost: "bg-transparent",
+  soft: "bg-market-light",
+  dark: "bg-market-ink",
+  danger: "bg-market-danger",
+};
+const sizes = { sm: [44, 16, 13, 15], md: [48, 20, 15, 18], lg: [52, 24, 16, 20] };
+type Icon = React.ComponentProps<typeof Ionicons>["name"];
 export type ButtonProps = PressableProps & {
   title: string;
-  variant?: ButtonVariant;
-  size?: ButtonSize;
-  leftIcon?: React.ComponentProps<typeof Ionicons>["name"];
-  rightIcon?: React.ComponentProps<typeof Ionicons>["name"];
+  variant?: keyof typeof variants;
+  size?: keyof typeof sizes;
+  leftIcon?: Icon;
+  rightIcon?: Icon;
   loading?: boolean;
 };
-
-const variantClasses: Record<
-  ButtonVariant,
-  { container: string; text: string; spinner: string; icon: string }
-> = {
-  primary: {
-    container: "bg-market-green border border-market-green",
-    text: "text-white",
-    spinner: "#FFFFFF",
-    icon: "#FFFFFF",
-  },
-  dark: {
-    container: "bg-market-forest border border-market-forest",
-    text: "text-white",
-    spinner: "#FFFFFF",
-    icon: "#FFFFFF",
-  },
-  secondary: {
-    container: "bg-white border border-market-line",
-    text: "text-market-ink",
-    spinner: Market.ink,
-    icon: Market.ink,
-  },
-  ghost: {
-    container: "bg-transparent border border-transparent",
-    text: "text-market-green",
-    spinner: Market.green,
-    icon: Market.green,
-  },
-  danger: {
-    container: "bg-red-600 border border-red-600",
-    text: "text-white",
-    spinner: "#FFFFFF",
-    icon: "#FFFFFF",
-  },
-};
-
-const sizeClasses: Record<
-  ButtonSize,
-  { container: string; text: string; icon: number }
-> = {
-  sm: { container: "px-4 py-2.5 rounded-xl min-h-[44px]", text: "text-xs", icon: 15 },
-  md: { container: "px-5 py-3.5 rounded-xl", text: "text-sm", icon: 18 },
-  lg: { container: "px-6 py-4 rounded-xl", text: "text-base", icon: 20 },
-};
-
-export const Button: React.FC<ButtonProps> = ({
+export function Button({
   title,
   variant = "primary",
   size = "md",
@@ -75,33 +37,78 @@ export const Button: React.FC<ButtonProps> = ({
   loading = false,
   disabled,
   ...props
-}) => {
-  const v = variantClasses[variant];
-  const s = sizeClasses[size];
-  const isDisabled = Boolean(disabled || loading);
-
+}: ButtonProps) {
+  const inactive = Boolean(loading || disabled);
+  const [minHeight, paddingHorizontal, fontSize, icon] = sizes[size];
+  const green = variant === "wa";
+  const color =
+    variant === "chip" || variant === "outline" || variant === "secondary"
+      ? Market.ink
+      : variant === "soft"
+        ? Market.accentInk
+        : variant === "ghost"
+          ? Market.primary
+          : Market.surface;
+  const fill = green && size === "sm" ? "bg-market-wa-strong" : variants[variant];
   return (
     <ScalePressable
       accessibilityLabel={title}
-      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      accessibilityState={{ disabled: inactive, busy: loading }}
       {...props}
-      disabled={isDisabled}
+      disabled={inactive}
       scaleTo={0.97}
-      className={`flex-row items-center justify-center ${v.container} ${s.container} ${
-        isDisabled ? "opacity-60" : ""
-      }`}
+      style={{
+        borderRadius: 999,
+        opacity: inactive ? 0.5 : 1,
+        boxShadow:
+          variant === "glow" && !inactive
+            ? "0 0 0 1px rgba(36,99,235,.22), 0 10px 28px -10px rgba(36,99,235,.62)"
+            : undefined,
+      }}
+      className={`rounded-full overflow-hidden items-center justify-center ${fill}`}
     >
-      {loading ? (
-        <ActivityIndicator color={v.spinner} size="small" />
-      ) : (
-        <View className="flex-row items-center" style={{ gap: 8, flexShrink: 1 }}>
-          {leftIcon ? <Ionicons name={leftIcon} size={s.icon} color={v.icon} /> : null}
-          <Text className={`${v.text} ${s.text} font-bold flex-shrink text-center`}>{title}</Text>
-          {rightIcon ? <Ionicons name={rightIcon} size={s.icon} color={v.icon} /> : null}
-        </View>
+      {variant === "glow" && (
+        <LinearGradient
+          colors={[Market.primary, Market.primaryStrong]}
+          style={[
+            StyleSheet.absoluteFill,
+            { borderTopWidth: 1, borderTopColor: "rgba(255,255,255,.24)", borderRadius: 999 },
+          ]}
+        />
       )}
+      <View
+        style={{
+          minHeight,
+          paddingHorizontal,
+          paddingVertical: 7,
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: 7,
+          maxWidth: "100%",
+        }}
+      >
+        {loading ? (
+          <ActivityIndicator color={color} />
+        ) : (
+          <>
+            {leftIcon && <Ionicons name={leftIcon} size={icon} color={color} />}
+            <Text
+              style={{
+                fontFamily: green ? "Inter_700Bold" : "Inter_600SemiBold",
+                color,
+                fontSize: green && size !== "sm" ? 16 : fontSize,
+                textAlign: "center",
+                flexShrink: 1,
+              }}
+            >
+              {title}
+            </Text>
+            {rightIcon && <Ionicons name={rightIcon} size={icon} color={color} />}
+          </>
+        )}
+      </View>
     </ScalePressable>
   );
-};
-
+}
 export default Button;

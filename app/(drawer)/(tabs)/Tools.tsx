@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { ScrollView, View } from "react-native";
-import { AnimatedSegmentedControl } from "@/components/motion/MotionPrimitives";
+import { Pressable, Text, View } from "react-native";
+import { Market } from "@/constants/marketplace";
 import { RouteTools } from "@/components/tools/RouteTools";
 import { DealerKycForm } from "@/components/tools/DealerKycForm";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -37,11 +37,34 @@ export default function ToolsScreen() {
   const active = options.some((option) => option.value === section) ? section : "marketplace";
 
   return (
-    <View className="flex-1 bg-[#F6F7F3]">
+    <View className="flex-1 bg-market-canvas">
       <View className="w-full max-w-[800px] self-center px-[18px] pt-3">
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <AnimatedSegmentedControl options={options} value={active} onChange={(value) => { if (value === "admin") adminWorkspace(value); else { setVehicleId(undefined); setSection(value); } }} />
-        </ScrollView>
+        <View accessibilityRole="tablist" style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, padding: 4, backgroundColor: Market.light, borderRadius: 16 }}>
+          {options.map(({ value, label }) => {
+            const selected = active === value;
+            return (
+              <Pressable
+                key={value}
+                accessibilityRole={value === "admin" ? "link" : "tab"}
+                accessibilityState={{ selected }}
+                onPress={() => {
+                  if (value === "admin") return adminWorkspace(value);
+                  setVehicleId(undefined);
+                  setSection(value);
+                }}
+                android_ripple={{ color: "#2463EB30" }}
+                style={{
+                  minHeight: 44, flexGrow: 1, flexBasis: 88, justifyContent: "center", padding: 5,
+                  borderRadius: 12, backgroundColor: selected ? Market.ink : "transparent",
+                }}
+              >
+                <Text style={{ color: selected ? Market.surface : Market.ink, textAlign: "center", fontSize: 13, fontWeight: "600" }}>
+                  {label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
       {active === "inspections" ? <InspectionQueue key={user?.id} admin={isAdmin} />
         : active === "providers" ? <InspectionProviders />

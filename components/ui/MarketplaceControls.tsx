@@ -13,9 +13,9 @@ export function MarketAction({
   label: string;
   onPress: () => void;
   icon?: MarketIcon;
-  tone?: "plain" | "lime" | "dark";
+  tone?: "plain" | "dark";
 }) {
-  const color = tone === "dark" ? Market.surface : tone === "lime" ? Market.ink : Market.green;
+  const color = tone === "dark" ? Market.surface : Market.green;
 
   return (
     <NativePressable
@@ -30,8 +30,8 @@ export function MarketAction({
         minHeight: 44,
         paddingHorizontal: tone === "plain" ? 0 : 16,
         paddingVertical: 8,
-        borderRadius: 10,
-        backgroundColor: tone === "dark" ? Market.forest : tone === "lime" ? Market.lime : "transparent",
+        borderRadius: 25,
+        backgroundColor: tone === "dark" ? Market.ink : "transparent",
         opacity: pressed ? 0.72 : 1,
       })}
     >
@@ -64,7 +64,7 @@ export function FilterButton({
         gap: 6,
         borderWidth: 1,
         borderColor: Market.line,
-        borderRadius: 10,
+        borderRadius: 25,
         backgroundColor: pressed ? Market.light : Market.surface,
       })}
     >
@@ -92,7 +92,7 @@ export function ChoiceDialog({
 
   return (
     <Modal transparent animationType={Platform.OS === "web" ? "none" : "fade"} accessibilityLabel={title} onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: mobile ? "flex-end" : "center", padding: mobile ? 0 : 20, backgroundColor: "#112B2180" }}>
+      <View style={{ flex: 1, justifyContent: mobile ? "flex-end" : "center", padding: mobile ? 0 : 20, backgroundColor: "#0F172980" }}>
         <Pressable onPress={onClose} accessible={false} importantForAccessibility="no" style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0 }} />
         <View
           accessibilityViewIsModal

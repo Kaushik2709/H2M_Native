@@ -54,7 +54,8 @@ export interface User {
   lastName?: string | null;
   phone?: string | null;
   avatarUrl?: string | null;
-  pendingPolicies?: unknown;
+  pendingPolicies?: import("@/lib/policies").PolicyDocument[];
+  impersonatedBy?: string;
   isKycVerified: boolean;
   isActive: boolean;
   createdAt: string;
@@ -85,18 +86,7 @@ export interface VehicleRegistrationBlock {
   accidentHistory?: boolean | null;
   floodDamage?: boolean | null;
   serviceHistoryAvailable?: boolean;
-  recordsCheck?: {
-    checkedAt?: string;
-    source?: string;
-    rcStatus?: string | null;
-    ownerCount?: number | null;
-    hypothecation?: string | null;
-    pendingChallans?: number | null;
-    insuranceValidUntil?: string | null;
-    pucValidUntil?: string | null;
-    fitnessValidUntil?: string | null;
-    blacklisted?: boolean | null;
-  };
+  recordsCheck?: import('@/lib/vehicle-checks').RecordsCheck | null;
 }
 
 export interface Vehicle {
@@ -365,6 +355,8 @@ export interface TestDrive {
 }
 
 export interface PurchaseRequest {
+  cancelledBy?: string | null;
+  rcTransfer?: import('@/lib/rc-transfer').RcTransfer | null;
   id: string;
   vehicleId: string;
   buyerId: string;
@@ -481,7 +473,28 @@ export type ChatFeedback = "up" | "down";
 export type ChatDocumentKind = "rc" | "insurance" | "puc" | "fitness" | "service" | "loan" | "invoice" | "papers";
 export type ChatListingDocument = { id: string; kind: "rc" | "supporting"; label: string; url: string };
 
+export type DocumentKind = ChatDocumentKind;
+export type CarHistoryOffer = { listing_id: string; listing_name: string };
+export type AgentDocumentRequest = {
+  kinds: string[];
+  labels: string[];
+  state: string;
+  listing_id: string;
+  dealer_name: string;
+  direct_thread_id?: string;
+};
+export interface Comparison {
+  title: string;
+  offers: unknown[];
+  rows: { label: string; values: string[] }[];
+  opinion: string;
+  grounded_in?: unknown;
+}
+
 export interface ChatMessage {
+  comparison?:Comparison;
+  document_request?: AgentDocumentRequest;
+  car_history_offer?: CarHistoryOffer;
   id: string;
   direction: "inbound" | "outbound" | "system";
   sender?: string;

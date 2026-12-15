@@ -1,3 +1,5 @@
+import { LinearGradient } from "expo-linear-gradient";
+import {motion} from "@/constants/motion";
 import React, { useEffect } from "react";
 import {
   Platform,
@@ -21,14 +23,11 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { cssInterop } from "nativewind";
 import { Market } from "@/constants/marketplace";
 import { triggerHaptic } from "@/utils/formatters";
 
-const AnimatedLayout = Animated.createAnimatedComponent(View);
-cssInterop(AnimatedLayout, { className: "style" });
 
-const SPRING_CONFIG = { damping: 18, stiffness: 260, mass: 0.8 };
+const SPRING_CONFIG = { ...motion.spring, mass: 0.8 };
 
 /**
  * Tactile spring pressable with optional haptic feedback
@@ -68,12 +67,12 @@ export const ScalePressable: React.FC<
         className={className}
         onPressIn={(e) => {
           if (!disabled) {
-            scale.value = withSpring(scaleTo, SPRING_CONFIG);
+            scale.set(withSpring(scaleTo, SPRING_CONFIG));
           }
           onPressIn?.(e);
         }}
         onPressOut={(e) => {
-          scale.value = withSpring(1, SPRING_CONFIG);
+          scale.set(withSpring(1, SPRING_CONFIG));
           onPressOut?.(e);
         }}
         onPress={(e) => {
@@ -103,9 +102,9 @@ export const FadeInSlide: React.FC<{
 }> = ({
   children,
   index = 0,
-  delayMs = 55,
-  offsetY = 18,
-  duration = 420,
+  delayMs = 60,
+  offsetY = 12,
+  duration = 450,
   className,
   style,
 }) => {
@@ -117,7 +116,7 @@ export const FadeInSlide: React.FC<{
       delay,
       withTiming(1, {
         duration,
-        easing: Easing.out(Easing.cubic),
+        easing: motion.apple, reduceMotion: ReduceMotion.System,
       })
     );
   }, [index, delayMs, duration, progress]);
@@ -132,9 +131,9 @@ export const FadeInSlide: React.FC<{
   }));
 
   return (
-    <AnimatedLayout className={className} style={[animStyle, style]}>
-      {children}
-    </AnimatedLayout>
+    <Animated.View style={animStyle}>
+      <View className={className} style={style}>{children}</View>
+    </Animated.View>
   );
 };
 
@@ -150,7 +149,7 @@ export const PulseBeacon: React.FC<{
   useEffect(() => {
     pulse.value = withRepeat(
       withSequence(
-        withTiming(1, { duration: 1100, easing: Easing.out(Easing.ease) }),
+        withTiming(1, { duration: 2000, easing: Easing.out(Easing.ease) }),
         withTiming(0, { duration: 0 })
       ),
       -1,
@@ -208,7 +207,7 @@ export const AnimatedProgressBar: React.FC<{
   percentage,
   height = 6,
   trackColor = "#E2E8F0",
-  fillColor = "#0F172A",
+  fillColor = "#0F1729",
 }) => {
   const clamped = Math.max(0, Math.min(100, percentage));
   const widthPct = useSharedValue(clamped);
@@ -216,7 +215,7 @@ export const AnimatedProgressBar: React.FC<{
   useEffect(() => {
     widthPct.value = withTiming(clamped, {
       duration: 450,
-      easing: Easing.out(Easing.cubic),
+      easing: motion.apple, reduceMotion: ReduceMotion.System,
     });
   }, [clamped, widthPct]);
 
@@ -256,37 +255,16 @@ export const ShimmerBlock: React.FC<{
   borderRadius?: number;
   style?: StyleProp<ViewStyle>;
 }> = ({ width = "100%", height, borderRadius = 12, style }) => {
-  const opacity = useSharedValue(0.45);
-
-  useEffect(() => {
-    opacity.value = withRepeat(
-      withSequence(
-        withTiming(0.9, { duration: 750, easing: Easing.inOut(Easing.ease) }),
-        withTiming(0.45, { duration: 750, easing: Easing.inOut(Easing.ease) })
-      ),
-      -1,
-      false
-    );
-  }, [opacity]);
-
-  const animStyle = useAnimatedStyle(() => ({
-    opacity: opacity.value,
-  }));
-
-  return (
-    <Animated.View
-      style={[
-        animStyle,
-        {
-          width,
-          height,
-          borderRadius,
-          backgroundColor: "#E2E8F0",
-        },
-        style,
-      ]}
-    />
-  );
+  const progress = useSharedValue(0);
+  useEffect(()=>{
+    progress.value=withRepeat(withTiming(1,{duration:1600,easing:Easing.linear,reduceMotion:ReduceMotion.System}),-1,false);
+  },[progress]);
+  const sweep=useAnimatedStyle(()=>({transform:[{translateX:((progress.value*200-100)+"%") as `${number}%`}]}));
+  return <View style={[{width,height,borderRadius,backgroundColor:Market.surface3,overflow:"hidden"},style]}>
+    <Animated.View style={[{flex:1},sweep]}>
+      <LinearGradient colors={["#ffffff00","#ffffffaa","#ffffff00"]} start={{x:0,y:0}} end={{x:1,y:0}} style={{flex:1}}/>
+    </Animated.View>
+  </View>;
 };
 
 /**
@@ -339,7 +317,7 @@ export function AnimatedSegmentedControl<T extends string>({
     if (segmentWidth > 0) {
       translateX.value = withTiming(activeIndex * segmentWidth, {
         duration: 200,
-        easing: Easing.out(Easing.cubic),
+        easing: motion.apple,
         reduceMotion: ReduceMotion.System,
       });
     }
@@ -371,8 +349,8 @@ export function AnimatedSegmentedControl<T extends string>({
               bottom: 4,
               left: 4,
               borderRadius: 12,
-              backgroundColor: dark ? "#2563EB" : Market.surface,
-              shadowColor: "#0F172A",
+              backgroundColor: dark ? "#2463EB" : Market.surface,
+              shadowColor: "#0F1729",
               shadowOffset: { width: 0, height: 2 },
               shadowOpacity: 0.08,
               shadowRadius: 6,
@@ -399,7 +377,7 @@ export function AnimatedSegmentedControl<T extends string>({
               flex: stacked ? undefined : 1,
               minWidth: 0,
               borderRadius: 10,
-              backgroundColor: isActive ? (dark ? "#2563EB" : Market.forest) : "transparent",
+              backgroundColor: isActive ? (dark ? "#2463EB" : Market.ink) : "transparent",
             } : { zIndex: 1 }}
           >
             <Text

@@ -68,7 +68,7 @@ export function RecordSaleDialog({ vehicle, onClose, onSaved }: {
               else if (holder.purchaseRequestId) void save({ purchaseRequestId: holder.purchaseRequestId });
             }} />)}
             <Button title="Sold to another buyer" variant="secondary" disabled={busy} onPress={() => void save({ soldTo: "other" })} />
-          </> : <Button title="Confirm sale" loading={busy} onPress={() => void save()} />}
+          </> : <Button title="Confirm sale" variant="glow" loading={busy} onPress={() => void save()} />}
           <Pressable accessibilityRole="button" disabled={busy} onPress={onClose} className="self-center p-2"><Text className="text-slate-700 font-bold">Cancel</Text></Pressable>
         </ScrollView>
       </View>

@@ -38,6 +38,7 @@ export const normalizeAuction = (raw: any): Auction => {
           images: Array.isArray(v.images) ? v.images : [],
           description: v.description ?? null,
           features: v.features ?? undefined,
+          registration: v.registration ?? undefined,
           viewsCount: v.viewsCount ?? v.views_count ?? 0,
         }
       : undefined,

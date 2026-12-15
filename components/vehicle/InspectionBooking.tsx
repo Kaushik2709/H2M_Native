@@ -1,9 +1,15 @@
+import { Sheet, CheckRow } from "@/components/ui/Sheet";
+import { dayLabel, timeLabel, INSPECTION_STATUS_LABEL } from "@/lib/inspections";
 import { useEffect, useState } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Linking, ScrollView, Text, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { Input } from "@/components/ui/Input";
-import { inspectionService, type Inspection, type InspectionProviderOption } from "@/services/inspection.service";
+import {
+  inspectionService,
+  type Inspection,
+  type InspectionProviderOption,
+} from "@/services/inspection.service";
 import { formatINR } from "@/utils/formatters";
 
 const ongoing = (item: Inspection) => item.status === "requested" || item.status === "confirmed";
@@ -12,26 +18,47 @@ export function InspectionSummary({ item }: { item: Inspection }) {
   return (
     <View className="gap-1">
       <Text className="font-bold text-slate-900">{item.vehicle?.title || "Independent inspection"}</Text>
-      <Text>{item.provider?.name} · {item.date} · {item.time}</Text>
-      <Text className="capitalize">{item.status.replaceAll("_", " ")} · {formatINR(item.price)} · {item.paymentStatus}</Text>
+      <Text>
+        {item.provider?.name} · {item.date} · {item.time}
+      </Text>
+      <Text className="self-start bg-market-light text-market-accent-ink p-2 rounded-full">
+        {INSPECTION_STATUS_LABEL[item.status]} · {formatINR(item.price)} · {item.paymentStatus}
+      </Text>
       {item.reportUrl?.startsWith("https://") ? (
-        <Text accessibilityRole="link" className="text-blue-800 underline"
-          onPress={() => { const url = item.reportUrl; if (url) void Linking.openURL(url).catch(() => {}); }}>
-          Open inspection report
+        <Text
+          accessibilityRole="link"
+          className="text-market-primary-strong underline"
+          onPress={() => {
+            const url = item.reportUrl;
+            if (url) void Linking.openURL(url).catch(() => {});
+          }}
+        >
+          View report
         </Text>
       ) : null}
     </View>
   );
 }
 
-export function InspectionBooking({ vehicleId, available = true }: { vehicleId: string; available?: boolean }) {
+export function InspectionBooking({
+  vehicleId,
+  car,
+  autoOpen,
+}: {
+  vehicleId: string;
+  car: string;
+  autoOpen: boolean;
+}) {
   const [options, setOptions] = useState<InspectionProviderOption[]>([]);
   const [items, setItems] = useState<Inspection[]>([]);
   const [providerId, setProviderId] = useState("");
   const [slot, setSlot] = useState<{ date: string; time: string }>();
   const [notes, setNotes] = useState("");
   const [accepted, setAccepted] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(autoOpen);
+  const [date, setDate] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [cancel, setCancel] = useState<Inspection>();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
@@ -41,34 +68,55 @@ export function InspectionBooking({ vehicleId, available = true }: { vehicleId: 
 
   useEffect(() => {
     let current = true;
-    void inspectionService.mine(vehicleId).then((response) => {
-      if (current && response.success && Array.isArray(response.data)) setItems(response.data);
-    });
-    return () => { current = false; };
-  }, [vehicleId]);
-
-  const start = async () => {
-    setBusy(true);
-    setError("");
-    setResult("");
-    const response = await inspectionService.options(vehicleId);
-    setBusy(false);
-    if (!response.success) {
-      setError(response.error || "Could not load inspection availability.");
-      return;
-    }
-    setOptions(response.data?.providers || []);
-    setOpen(true);
-  };
+    void Promise.all([inspectionService.mine(vehicleId), inspectionService.options(vehicleId)]).then(
+      ([mine, options]) => {
+        if (!current) return;
+        setLoading(false);
+        if (mine.success && Array.isArray(mine.data)) {
+          setItems(mine.data);
+          if (mine.data.some(ongoing)) setOpen(false);
+        }
+        if (options.success) setOptions(options.data?.providers || []);
+        if (!mine.success || !options.success)
+          setError(mine.error || options.error || "Could not load inspections.");
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [vehicleId, attempt]);
 
   const book = async () => {
     if (!provider || !slot || !accepted || busy) return;
     setBusy(true);
     setError("");
-    const response = await inspectionService.book({ vehicleId, providerId, ...slot, acceptTerms: true, notes: notes.trim() || undefined });
+    const response = await inspectionService.book({
+      vehicleId,
+      providerId,
+      ...slot,
+      acceptTerms: true,
+      notes: notes.trim() || undefined,
+    });
     setBusy(false);
     if (!response.success || !response.data) {
-      setError(response.error || "Could not book the inspection.");
+      if (
+        response.code === "slot_taken" ||
+        response.code === "inspection_exists" ||
+        response.code === "inspection_unavailable"
+      ) {
+        setProviderId("");
+        setSlot(undefined);
+        setAccepted(false);
+        setLoading(true);
+        setAttempt((v) => v + 1);
+      }
+      setError(
+        response.code === "slot_taken"
+          ? "That slot was just taken. Choose another time."
+          : response.code === "inspection_exists"
+            ? "You already have an inspection for this vehicle."
+            : response.error || "Could not book the inspection.",
+      );
       return;
     }
     const booked = response.data;
@@ -78,7 +126,9 @@ export function InspectionBooking({ vehicleId, available = true }: { vehicleId: 
     setSlot(undefined);
     setAccepted(false);
     setNotes("");
-    setResult("Inspection requested. The team will confirm the appointment.");
+    setResult(
+      "Inspection requested. We'll confirm the inspector and tell you here and by notification. The dealer has been told to keep the car at the showroom.",
+    );
   };
 
   const confirmCancel = async () => {
@@ -92,56 +142,183 @@ export function InspectionBooking({ vehicleId, available = true }: { vehicleId: 
       return;
     }
     const updated = response.data;
-    setItems((previous) => previous.map((item) => item.id === updated.id ? updated : item));
+    setItems((previous) => previous.map((item) => (item.id === updated.id ? updated : item)));
     setCancel(undefined);
+    setLoading(true);
+    setAttempt((v) => v + 1);
     setResult("Inspection cancelled.");
   };
 
-  if (!available && !items.length && !result) return null;
-
+  const noProvider =
+    "No inspector is available for this car yet. Ask the dealer about an inspection in chat.";
+  const times = provider?.slots.find((day) => day.date === date)?.times ?? [];
   return (
-    <View className="mx-4 mt-4 gap-3 bg-white rounded-2xl border border-slate-200 p-4">
-      <Text accessibilityRole="header" className="text-lg font-bold">Independent inspection</Text>
-      {active ? <>
-        <InspectionSummary item={active} />
-        <Button title="Cancel inspection" variant="secondary" onPress={() => { setError(""); setCancel(active); }} />
-      </> : available ? <Button title={open ? "Close booking form" : "Check inspection availability"} variant="secondary"
-        loading={busy && !open && !cancel} onPress={() => open ? setOpen(false) : void start()} /> : null}
-      {open && !active ? (
-        <View className="gap-3">
-          {options.length ? options.map((option) => (
-            <Button key={option.id} title={`${option.name} · ${formatINR(option.price)}`}
-              variant={option.id === providerId ? "primary" : "secondary"}
-              onPress={() => { setProviderId(option.id); setSlot(undefined); setAccepted(false); }} />
-          )) : <Text>No inspection providers are available for this listing.</Text>}
-          {provider ? <>
-            <Text>{provider.areas}</Text>
-            {provider.slots.length ? provider.slots.map(({ date, times }) => (
-              <View key={date} className="gap-1">
-                <Text className="font-semibold">{date}</Text>
-                <View className="flex-row flex-wrap gap-2">{times.map((time) => (
-                  <Button key={time} title={time} size="sm" variant={slot?.date === date && slot.time === time ? "primary" : "secondary"}
-                    onPress={() => setSlot({ date, time })} />
-                ))}</View>
+    <View className="mx-4 mt-4 gap-3 bg-white rounded-3xl border border-market-line p-5">
+      <Text accessibilityRole="header" className="text-lg font-display">
+        {active ? "Independent inspection" : "Book an inspection"}
+      </Text>
+      {active ? (
+        <>
+          <InspectionSummary item={active} />
+          <Button
+            title="Cancel inspection"
+            variant="outline"
+            onPress={() => {
+              setError("");
+              setCancel(active);
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <Text className="font-sans text-market-muted leading-6">
+            Want a mechanic&apos;s view first? An independent inspector can check this car at the showroom
+            before you visit.
+          </Text>
+          {!loading && !options.length && !error ? (
+            <Text>{noProvider}</Text>
+          ) : (
+            <Button
+              title="Book an inspection"
+              variant="outline"
+              loading={loading}
+              onPress={() => setOpen(true)}
+            />
+          )}
+        </>
+      )}
+      {open && !active && (
+        <Sheet
+          title="Book an independent inspection"
+          icon="construct-outline"
+          onClose={busy ? undefined : () => setOpen(false)}
+        >
+          <Text className="text-market-muted leading-6">
+            An inspector checks {car} at the dealer&apos;s showroom before you visit and sends you the report.
+            Optional.
+          </Text>
+          {loading ? (
+            <Text>Loading availability…</Text>
+          ) : !options.length && !error ? (
+            <Text>{noProvider}</Text>
+          ) : (
+            options.map((option) => (
+              <Button
+                key={option.id}
+                title={[
+                  option.name,
+                  option.areas,
+                  formatINR(option.price) + " paid to the inspector at the inspection",
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                variant={provider === option ? "soft" : "outline"}
+                onPress={() => {
+                  setProviderId(option.id);
+                  setAccepted(false);
+                  setDate(option.slots.find((day) => day.times.length)?.date || "");
+                  setSlot(undefined);
+                }}
+              />
+            ))
+          )}
+          {provider && (
+            <>
+              <ScrollView horizontal contentContainerStyle={{ gap: 8 }}>
+                {provider.slots.map((day) => (
+                  <Button
+                    key={day.date}
+                    title={dayLabel(day.date)}
+                    size="sm"
+                    disabled={!day.times.length}
+                    variant={date === day.date ? "primary" : "outline"}
+                    onPress={() => {
+                      setDate(day.date);
+                      setSlot(undefined);
+                    }}
+                  />
+                ))}
+              </ScrollView>
+              <View className="flex-row flex-wrap gap-2">
+                {times.length ? (
+                  times.map((time) => (
+                    <Button
+                      key={time}
+                      size="sm"
+                      title={timeLabel(time)}
+                      variant={slot?.time === time ? "primary" : "outline"}
+                      onPress={() => setSlot({ date, time })}
+                    />
+                  ))
+                ) : (
+                  <Text>No free times this week</Text>
+                )}
               </View>
-            )) : <Text>No appointment slots are available.</Text>}
-            <Input label="Notes for the inspector (optional)" value={notes} onChangeText={setNotes} multiline />
-            <Text className="text-slate-700">{provider.terms}</Text>
-            <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: accepted }}
-              onPress={() => setAccepted(!accepted)} className="py-2">
-              <Text>{accepted ? "☑" : "☐"} I accept the inspection terms. The fee is {formatINR(provider.price)}.</Text>
-            </Pressable>
-            <Button title="Request inspection" disabled={!accepted || !slot} loading={busy} onPress={() => void book()} />
-          </> : null}
-        </View>
-      ) : null}
-      {items.filter((item) => !ongoing(item)).map((item) => <InspectionSummary item={item} key={item.id} />)}
+              <Input
+                label="Anything to look at closely? (optional)"
+                value={notes}
+                onChangeText={setNotes}
+                multiline
+              />
+              <CheckRow checked={accepted} onChange={setAccepted} label={provider.terms} />
+            </>
+          )}
+          {!!error && (
+            <Text accessibilityRole="alert" className="text-red-800">
+              {error}
+            </Text>
+          )}
+          <Button
+            title={provider && slot ? "Book for " + formatINR(provider.price) : "Book inspection"}
+            disabled={loading || !accepted || !slot}
+            loading={busy}
+            onPress={book}
+          />
+        </Sheet>
+      )}
+      {items
+        .filter((item) => !ongoing(item))
+        .map((item) => (
+          <InspectionSummary item={item} key={item.id} />
+        ))}
       {result ? <Text accessibilityLiveRegion="polite">{result}</Text> : null}
-      {error && !cancel ? <Text accessibilityRole="alert" className="text-red-800">{error}</Text> : null}
-      <ConfirmDialog visible={Boolean(cancel)} title="Cancel inspection?" description="This releases the appointment."
-        confirmLabel="Cancel inspection" cancelLabel="Keep appointment" destructive loading={busy}
-        onCancel={() => { if (!busy) { setCancel(undefined); setError(""); } }} onConfirm={() => void confirmCancel()}>
-        {error ? <Text accessibilityRole="alert" className="text-red-800">{error}</Text> : null}
+      {!!error && !loading && !open && !cancel && (
+        <Button
+          title="Refresh inspections"
+          variant="ghost"
+          onPress={() => {
+            setError("");
+            setLoading(true);
+            setAttempt((v) => v + 1);
+          }}
+        />
+      )}
+      {error && !cancel && !open ? (
+        <Text accessibilityRole="alert" className="text-red-800">
+          {error}
+        </Text>
+      ) : null}
+      <ConfirmDialog
+        visible={Boolean(cancel)}
+        title="Cancel inspection?"
+        description="This releases the appointment."
+        confirmLabel="Cancel inspection"
+        cancelLabel="Keep appointment"
+        destructive
+        loading={busy}
+        onCancel={() => {
+          if (!busy) {
+            setCancel(undefined);
+            setError("");
+          }
+        }}
+        onConfirm={() => void confirmCancel()}
+      >
+        {error ? (
+          <Text accessibilityRole="alert" className="text-red-800">
+            {error}
+          </Text>
+        ) : null}
       </ConfirmDialog>
     </View>
   );

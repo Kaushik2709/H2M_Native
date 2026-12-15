@@ -9,6 +9,10 @@ import type { Vehicle } from "@/types";
 
 type Dealer = { id: string; dealershipName: string; address?: string; businessAddress?: { city?: string; state?: string }; rating?: number; languages?: string[]; inventoryCount?: number };
 
+function dealerLocation(dealer: Dealer) {
+  return dealer.address?.trim() || [dealer.businessAddress?.city, dealer.businessAddress?.state].filter(Boolean).join(", ");
+}
+
 export default function DealersScreen() {
   const router = useRouter();
   const { dealerId } = useLocalSearchParams<{ dealerId?: string }>();
@@ -62,15 +66,15 @@ export default function DealersScreen() {
       {!dealerId && !loading ? dealers.map((entry) => (
         <View key={entry.id} className="gap-2 rounded-2xl border border-slate-200 bg-white p-4">
           <Text className="text-lg font-bold text-slate-950">{entry.dealershipName}</Text>
-          <Text className="text-slate-600">{[entry.businessAddress?.city, entry.businessAddress?.state].filter(Boolean).join(", ")}</Text>
-          {typeof entry.inventoryCount === "number" ? <Text>{entry.inventoryCount} listings</Text> : null}
+          {dealerLocation(entry) ? <Text className="text-market-muted">{dealerLocation(entry)}</Text> : null}
+          {typeof entry.inventoryCount === "number" ? <Text>{entry.inventoryCount} {entry.inventoryCount === 1 ? "listing" : "listings"}</Text> : null}
           <Button title="View dealership" variant="secondary" onPress={() => router.push({ pathname: "/Dealers", params: { dealerId: entry.id } })} />
         </View>
       )) : null}
       {!dealerId && !loading && !error && !dealers.length ? <Text>No dealerships found.</Text> : null}
       {dealer ? (
         <View className="gap-2 rounded-2xl border border-slate-200 bg-white p-4">
-          <Text>{dealer.address || [dealer.businessAddress?.city, dealer.businessAddress?.state].filter(Boolean).join(", ")}</Text>
+          {dealerLocation(dealer) ? <Text className="text-market-muted">{dealerLocation(dealer)}</Text> : null}
           {dealer.rating ? <Text>Rating {Number(dealer.rating).toFixed(1)}</Text> : null}
           {dealer.languages?.length ? <Text>{dealer.languages.join(", ")}</Text> : null}
           <Button title="Ask about this stock" variant="secondary" onPress={() => void openChatEntry(router.push, `I'm looking at ${dealer.dealershipName}. Show me their stock.`)} />

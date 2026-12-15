@@ -52,7 +52,7 @@ export default function FavoritesScreen() {
   });
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F6F7F3]" edges={["left", "right"]}>
+    <SafeAreaView className="flex-1 bg-market-canvas" edges={["left", "right"]}>
       <ScrollView
         contentContainerStyle={{ width: "100%", maxWidth: 1100, alignSelf: "center", padding: 16, paddingBottom: 36 }}
         showsVerticalScrollIndicator={false}

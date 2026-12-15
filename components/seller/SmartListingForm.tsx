@@ -230,10 +230,12 @@ export function SmartListingForm({ onBack, dealer }: { onBack: () => void; deale
     try {
       const created = await vehicleService.createVehicle(payload, photos);
       if (identityVersion !== authService.getIdentityVersion()) return;
+      if(created.code==="dealer_only") return router.replace({pathname:"/Sell",params:{waitlist:"1"}});
       if (!created.success || !created.data?.id) return fail(created.error || "Could not create the listing.", created.field);
       const saved = created.data;
       const result = saved.listingStatus === "pending_approval" ? created : await vehicleService.submitVehicle(saved.id);
       if (identityVersion !== authService.getIdentityVersion()) return;
+      if(result.code==="dealer_only") return router.replace({pathname:"/Sell",params:{waitlist:"1"}});
       const businessGate = businessGateCodes.has(result.code || "");
       const alreadyMoved = result.code === "listing_not_editable";
       if (result.success) showToast("Submitted for approval", "Your listing is private while it is under review.", "success");

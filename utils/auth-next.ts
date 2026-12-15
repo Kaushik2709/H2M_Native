@@ -4,7 +4,7 @@ import type { Href } from "expo-router";
 const key = "@auth_workflow_return";
 
 export function workflowDestination(next: unknown): Href | undefined {
-  if (typeof next !== "string" || !/^\/(?:chat|dealer(?:\/kyc)?|admin(?:\/expert-review)?)(?:\?|$)/.test(next) || /[\\\x00-\x1f]/.test(next)) return undefined;
+  if (typeof next !== "string" || !/^\/(?:chat|vehicles\/[a-zA-Z0-9-]+|Sell|dealer(?:\/kyc)?|admin(?:\/expert-review)?)(?:\?|$)/.test(next) || /[\\\x00-\x1f]/.test(next)) return undefined;
   return next as Href;
 }
 

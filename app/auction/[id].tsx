@@ -39,7 +39,8 @@ const BID_MULTIPLES = [1, 2, 5];
 
 export default function AuctionDetailScreen() {
   const router = useRouter();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const compactBid = width / Math.max(fontScale, 1) < 400;
   const galleryWidth = Math.min(width, 1040);
   const goBack = () => { if (router.canGoBack()) router.back(); else router.replace("/Auction"); };
   const params = useLocalSearchParams<{ id?: string | string[] }>();
@@ -238,7 +239,7 @@ export default function AuctionDetailScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView className="flex-1 bg-[#F6F7F3] p-4">
+      <SafeAreaView className="flex-1 bg-market-canvas p-4">
         <ShimmerBlock height={260} borderRadius={24} />
         <ShimmerBlock height={180} borderRadius={24} style={{ marginTop: 16 }} />
         <ShimmerBlock height={200} borderRadius={24} style={{ marginTop: 16 }} />
@@ -248,7 +249,7 @@ export default function AuctionDetailScreen() {
 
   if (!auction) {
     return (
-      <SafeAreaView className="flex-1 bg-[#F6F7F3] justify-center px-6">
+      <SafeAreaView className="flex-1 bg-market-canvas justify-center px-6">
         <EmptyState
           icon="hammer-outline"
           title="Auction not found"
@@ -263,20 +264,19 @@ export default function AuctionDetailScreen() {
   const vehicle = auction.vehicle;
 
   return (
-    <View className="flex-1 bg-[#F6F7F3]">
+    <SafeAreaView className="flex-1 bg-market-canvas">
       <ScrollView contentContainerStyle={{ width: "100%", maxWidth: 1040, alignSelf: "center", paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
         <ListingGallery key={auction.id} images={vehicle?.images} width={galleryWidth}>
-          <SafeAreaView
-            edges={["top"]}
+          <View
             style={{ position: "absolute", top: 0, left: 0, right: 0 }}
           >
             <View className="flex-row items-center justify-between px-4 pt-2">
               <ScalePressable
                 accessibilityLabel="Back to auctions"
                 onPress={goBack}
-                className="w-10 h-10 rounded-full bg-white/90 items-center justify-center"
+                className="w-11 h-11 rounded-full bg-white/90 items-center justify-center"
               >
-                <Ionicons name="arrow-back" size={20} color="#0F172A" />
+                <Ionicons name="arrow-back" size={20} color="#0F1729" />
               </ScalePressable>
 
               <View className="flex-row items-center gap-2">
@@ -290,17 +290,17 @@ export default function AuctionDetailScreen() {
                   accessibilityLabel={watching ? "Remove from watchlist" : "Add to watchlist"}
                   disabled={watchLoading}
                   onPress={handleToggleWatch}
-                  className="w-10 h-10 rounded-full bg-white/90 items-center justify-center"
+                  className="w-11 h-11 rounded-full bg-white/90 items-center justify-center"
                 >
                   <Ionicons
                     name={watching ? "eye" : "eye-outline"}
                     size={20}
-                    color={watching ? "#2563EB" : "#0F172A"}
+                    color={watching ? "#2463EB" : "#0F1729"}
                   />
                 </ScalePressable>
               </View>
             </View>
-          </SafeAreaView>
+          </View>
         </ListingGallery>
 
         <View className="mx-4 -mt-4 bg-white border border-market-line rounded-2xl px-4 py-4">
@@ -326,21 +326,20 @@ export default function AuctionDetailScreen() {
         {/* Live Telemetry Card */}
         <FadeInSlide index={0} className="px-4 mt-4">
           <LinearGradient
-            colors={["#112B21", "#235943"]}
-            className="rounded-3xl p-5"
-            style={Shadows.lg}
+            colors={["#0F1729", "#2463EB"]}
+            style={[Shadows.lg, { borderRadius: 24, padding: 18 }]}
           >
-            <View className="flex-row items-center justify-between">
+            <View className="flex-row flex-wrap items-center justify-between gap-3">
               <View>
-                <Text className="text-[10px] font-bold text-slate-400 tracking-widest uppercase">
+                <Text className="text-[10px] font-bold text-white tracking-widest uppercase">
                   {auction.totalBids > 0 ? "Highest bid" : "Starting price"}
                 </Text>
-                <Text className="text-3xl font-black text-market-lime mt-1">
+                <Text className="text-3xl font-black text-white mt-1">
                   {formatINR(currentPrice)}
                 </Text>
               </View>
-              <View className="items-end">
-                <Text className="text-[10px] font-bold text-slate-400 tracking-widest uppercase">
+              <View className={compactBid ? "w-full flex-row flex-wrap items-center justify-between gap-1" : "items-end"}>
+                <Text className="text-[10px] font-bold text-white tracking-widest uppercase">
                   {auction.status === "ended" ? "STATUS" : "TIME LEFT"}
                 </Text>
                 <Text className="text-2xl font-mono font-black text-white mt-1">
@@ -351,13 +350,13 @@ export default function AuctionDetailScreen() {
 
             <View className="mt-4">
               {progressPct !== null ? (
-                <AnimatedProgressBar percentage={progressPct} height={7} trackColor="#FFFFFF20" fillColor="#DFF58C" />
+                <AnimatedProgressBar percentage={progressPct} height={7} trackColor="#FFFFFF20" fillColor="#92C2FC" />
               ) : null}
-              <View className="flex-row justify-between mt-2">
-                <Text className="text-[11px] text-slate-400">
+              <View className="flex-row flex-wrap justify-between gap-2 mt-2">
+                <Text className="text-[11px] text-white">
                   Start: {formatINR(auction.startingPrice)}
                 </Text>
-                <Text className="text-[11px] text-slate-300 font-bold">
+                <Text className="text-[11px] text-white font-bold">
                   {auction.totalBids} bids • {auction.watchersCount || 0} watching
                 </Text>
               </View>
@@ -383,9 +382,9 @@ export default function AuctionDetailScreen() {
                       key={multiple}
                       disabled={isPlacingBid}
                       onPress={() => void submitBidAmount(target)}
-                      className="bg-blue-50 border border-blue-200 rounded-xl px-3.5 py-2.5"
+                      className="bg-market-light border border-market-light rounded-xl px-3.5 py-2.5"
                     >
-                      <Text className="text-xs font-extrabold text-blue-700">
+                      <Text className="text-xs font-extrabold text-market-primary-strong">
                         {formatINR(target)}
                       </Text>
                     </ScalePressable>
@@ -534,6 +533,6 @@ export default function AuctionDetailScreen() {
           onCancel={() => setConfirmBuyNow(false)}
         />
       ) : null}
-    </View>
+    </SafeAreaView>
   );
 }

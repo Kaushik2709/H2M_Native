@@ -60,10 +60,10 @@ const TONE_META: Record<
     color: "#FCD34D",
   },
   info: {
-    bg: "#0F172A",
-    border: "#3B82F6",
+    bg: "#0F1729",
+    border: "#2463EB",
     icon: "information-circle",
-    color: "#60A5FA",
+    color: "#92C2FC",
   },
 };
 

@@ -108,7 +108,7 @@ export const VehicleCard: React.FC<VehicleCardProps> = ({
           <ListingPhoto uri={photo} style={{ width: "100%", aspectRatio: compact ? 1.7 : 1.8 }} />
           {isAuction || featured || status ? (
             <View style={[cardStyles.tags, { right: onWishlistPress ? 64 : 12 }]}>
-              {isAuction ? <Text style={[cardStyles.tag, { backgroundColor: Market.forest, color: Market.surface }]}>{auctionStatus || "Auction"}</Text> : null}
+              {isAuction ? <Text style={[cardStyles.tag, { backgroundColor: Market.ink, color: Market.surface }]}>{auctionStatus || "Auction"}</Text> : null}
               {status ? <Text style={cardStyles.tag}>{status}</Text> : null}
               {featured ? <Text style={cardStyles.tag}>Featured</Text> : null}
             </View>
@@ -154,9 +154,9 @@ const cardStyles = StyleSheet.create({
   save: { position: "absolute", top: 10, right: 10, borderRadius: 24, width: 44, height: 44, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: Market.line },
   title: { color: Market.ink, fontSize: 18, fontWeight: "800", letterSpacing: -0.35 },
   metadata: { color: Market.muted, fontSize: 13, marginTop: 10, textTransform: "capitalize" },
-  matchNotes: { fontSize: 13, color: Market.forest, backgroundColor: Market.light, borderRadius: 8, padding: 8, marginTop: 10 },
+  matchNotes: { fontSize: 13, color: Market.ink, backgroundColor: Market.light, borderRadius: 8, padding: 8, marginTop: 10 },
   priceRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 11, gap: 8 },
-  price: { color: Market.forest, fontSize: 22, fontWeight: "800", letterSpacing: -0.45 },
+  price: { color: Market.ink, fontSize: 22, fontWeight: "800", letterSpacing: -0.45 },
 });
 
 export default Card;

@@ -1,3 +1,9 @@
+import {Ionicons} from "@expo/vector-icons";
+import {Market} from "@/constants/marketplace";
+import {recordsRows,shortDate} from "@/lib/vehicle-checks";
+import {historyCtaFor} from "@/lib/car-history";
+import {useAuth} from "@/contexts/AuthContext";
+import {CarHistory} from "./CarHistory";
 import { Linking, Text, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { ListingPhoto } from "@/components/ui/ListingPhoto";
@@ -6,59 +12,126 @@ import type { Vehicle, VehicleSpec } from "@/types";
 import { formatINR } from "@/utils/formatters";
 import { vehicleDetailLabel } from "./VehicleSpecifications";
 
-const yesNo = (value?: boolean | null) => value == null ? null : value ? "Yes" : "No";
-
-export function VehicleRegistrationDetails({ vehicle }: { vehicle: Vehicle }) {
+export function VehicleRegistrationDetails({ vehicle, signIn }: { vehicle: Vehicle; signIn: () => void }) {
+  const { user } = useAuth();
+  const history = historyCtaFor(user, vehicle);
   const r = vehicle.registration;
   const check = r?.recordsCheck;
-  const registration = [
-    ["Registration number", r?.registrationNumberMasked],
-    ["RC status", r?.rcStatus],
-    ["RC on file", yesNo(r?.rcOnFile)],
-    ["Registration state and RTO", [r?.registrationState ?? vehicle.registrationState, r?.rtoCode ?? vehicle.rtoCode].filter(Boolean).join(" · ")],
+  const owners = r?.numberOfOwners ?? vehicle.numberOfOwners;
+  const incident = (value?: boolean | null) => (value == null ? null : value ? "Reported" : "None reported");
+  const rows = [
+    ["Registration no.", r?.registrationNumberMasked],
+    [
+      "State & RTO",
+      [r?.registrationState ?? vehicle.registrationState, r?.rtoCode ?? vehicle.rtoCode]
+        .filter(Boolean)
+        .join(" · "),
+    ],
     ["Registration year", r?.registrationYear ?? vehicle.registrationYear],
-    ["Owners", r?.numberOfOwners ?? vehicle.numberOfOwners],
-    ["Insurance", [r?.insuranceType ?? vehicle.insuranceType, (r?.insuranceValidUntil ?? vehicle.insuranceValidUntil)?.slice(0, 10)].filter(Boolean).join(" · ")],
-    ["Previous accident reported", yesNo(r?.accidentHistory ?? vehicle.accidentHistory)],
-    ["Flood damage reported", yesNo(r?.floodDamage ?? vehicle.floodDamage)],
-    ["Service records available", yesNo(r?.serviceHistoryAvailable)],
-  ].filter(([, value]) => value != null && value !== "");
-  const records = [
-    ["RC status", check?.rcStatus],
-    ["Owners", check?.ownerCount],
-    ["Loan status", check?.hypothecation === "unknown" ? null : check?.hypothecation],
-    ["Pending challans", check?.pendingChallans],
-    ["Blacklisted", yesNo(check?.blacklisted)],
-    ["Insurance until", check?.insuranceValidUntil],
-    ["PUC until", check?.pucValidUntil],
-    ["Fitness until", check?.fitnessValidUntil],
-  ].filter(([, value]) => value != null && value !== "");
-  if (!registration.length && !records.length) return null;
+    ["Ownership", owners ? String(owners) + (["", "st", "nd", "rd"][owners] || "th") + " owner" : null],
+    [
+      "Insurance",
+      [
+        r?.insuranceType ?? vehicle.insuranceType,
+        shortDate(r?.insuranceValidUntil ?? vehicle.insuranceValidUntil),
+        r?.insuranceActive == null ? null : r.insuranceActive ? "Active" : "Inactive",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    ],
+    ["Accident history", incident(r?.accidentHistory ?? vehicle.accidentHistory)],
+    ["Flood damage", incident(r?.floodDamage ?? vehicle.floodDamage)],
+    [
+      "Service history",
+      r?.serviceHistoryAvailable == null ? null : r.serviceHistoryAvailable ? "Available" : "Not available",
+    ],
+  ];
   return (
-    <View className="bg-white mx-4 mt-4 rounded-2xl p-4 gap-2 border border-slate-100">
-      <Text accessibilityRole="header" className="text-lg font-bold">Registration and documents</Text>
-      {registration.map(([label, value]) => <DetailRow key={label} label={String(label)} value={String(value)} />)}
-      {r?.rcStatus === "verified" ? (
-        <Text className="text-sm text-slate-600">Ask the dealer for copies of the verified registration documents.</Text>
-      ) : null}
-      {records.length ? (
-        <>
-          <Text className="font-bold mt-2">Vehicle record check</Text>
-          {check?.source || check?.checkedAt ? (
-            <Text>{[check.source, check.checkedAt?.slice(0, 10)].filter(Boolean).join(" · ")}</Text>
-          ) : null}
-          {records.map(([label, value]) => <DetailRow key={label} label={String(label)} value={String(value)} />)}
-        </>
-      ) : null}
+    <View className="bg-white mx-4 mt-4 rounded-3xl p-5 gap-3 border border-market-line">
+      <View className="flex-row items-center gap-2">
+        <Ionicons name="document-text-outline" color={Market.primaryStrong} size={21} />
+        <Text accessibilityRole="header" className="font-display text-lg text-market-ink flex-shrink">
+          Registration &amp; documents
+        </Text>
+      </View>
+      <View className="flex-row flex-wrap gap-2">
+        {r?.rcStatus === "verified" && (
+          <Text className="text-green-800 bg-green-50 text-xs font-bold rounded-full py-1 px-2">
+            RC VERIFIED
+          </Text>
+        )}
+        {r?.rcStatus === "mismatch" && (
+          <Text className="text-amber-900 bg-amber-50 text-xs font-bold rounded-full py-1 px-2">
+            RC MISMATCH
+          </Text>
+        )}
+        {r?.rcStatus === "pending" && (
+          <Text className="text-market-muted bg-market-surface2 text-xs font-bold rounded-full py-1 px-2">
+            RC CHECK PENDING
+          </Text>
+        )}
+        {r?.rcOnFile === true && (
+          <Text className="text-market-accent-ink bg-market-light text-xs font-bold rounded-full py-1 px-2">
+            <Ionicons name="shield-checkmark-outline" /> RC ON FILE
+          </Text>
+        )}
+      </View>
+      <View>
+        {rows.map(([label, value]) =>
+          value != null && value !== "" ? (
+            <DetailRow
+              key={label}
+              label={String(label)}
+              value={String(value)}
+              tone={value === "None reported" ? "good" : undefined}
+            />
+          ) : null,
+        )}
+      </View>
+      {check && (
+        <View>
+          <Text className="font-semibold text-market-ink">Vehicle records</Text>
+          {recordsRows(check).map((row) => (
+            <DetailRow key={row.label} {...row} />
+          ))}
+          <Text className="text-market-muted text-xs mt-2">
+            {[check.checkedAt && "Checked on " + shortDate(check.checkedAt), check.source]
+              .filter(Boolean)
+              .join(" · ")}
+          </Text>
+        </View>
+      )}
+      {history !== "hidden" && (
+        <CarHistory
+          id={vehicle.id}
+          name={vehicle.title}
+          source="car_page"
+          signIn={history === "sign_in" ? signIn : undefined}
+        />
+      )}
+      {r?.rcStatus === "verified" && (
+        <Text className="text-xs text-market-muted leading-5">
+          Hand2Mart checked the RC before this listing went live. Ask the dealer for copies once you are
+          connected.
+        </Text>
+      )}
     </View>
   );
 }
-
-function DetailRow({ label, value }: { label: string; value: string }) {
+function DetailRow({ label, value, tone }: { label: string; value: string; tone?: "good" | "bad" }) {
   return (
-    <View className="flex-row justify-between gap-4">
-      <Text className="flex-1 text-sm text-slate-600">{label}</Text>
-      <Text className="flex-1 text-sm font-semibold text-slate-900 text-right">{value}</Text>
+    <View className="flex-row gap-2 py-3 border-b border-market-line">
+      <Text className="flex-1 text-market-muted font-sans">{label}</Text>
+      <Text
+        style={{
+          flex: 1.2,
+          textAlign: "right",
+          fontFamily: "Inter_500Medium",
+          color: tone === "good" ? "#116B36" : tone === "bad" ? Market.danger : Market.ink,
+        }}
+      >
+        {value}
+      </Text>
     </View>
   );
 }

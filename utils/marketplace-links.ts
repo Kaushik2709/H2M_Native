@@ -1,12 +1,12 @@
 import type { Href } from "expo-router";
 
 export function marketplaceDestination(url?: string | null, fromAssistant = false): Href | undefined {
-  if (!url || !/^(?:https:\/\/|\/(?!\/))/i.test(url) || /[\\\x00-\x1f]/.test(url)) return undefined;
+  if (!url || !/^(?:https?:\/\/|\/(?!\/))/i.test(url) || /[\\\x00-\x1f]/.test(url)) return undefined;
   try {
     const origin = "https://hand2mart.com";
     const target = new URL(url, origin);
     if (target.username || target.password) return;
-    if (![origin, "https://hand2mart.me", "https://app.hand2mart.me", "https://app.hand2mart.com"].includes(target.origin)) return;
+    if (![origin, "https://hand2mart.me", "https://app.hand2mart.me", "https://app.hand2mart.com"].includes(target.origin)&&!(__DEV__&&target.hostname==="localhost")) return;
     const [, section, id] = target.pathname.split("/");
     if (section === "vehicles" && id) {
       const vehicleId = decodeURIComponent(id);
@@ -18,6 +18,8 @@ export function marketplaceDestination(url?: string | null, fromAssistant = fals
     if (section === "purchase-requests") return { pathname: "/Bookings", params: { tab: "offers" } };
     if ((section === "auctions" || section === "auction") && id) return { pathname: "/auction/[id]", params: { id: decodeURIComponent(id) } };
     if (section === "chat") return { pathname: "/chat", params: {
+      listing:target.searchParams.get("listing")||undefined,
+      text:target.searchParams.get("text")||undefined,
       thread: target.searchParams.get("thread") || undefined,
       mode: target.searchParams.get("mode") || undefined,
       inbox: target.searchParams.get("inbox") || undefined,

@@ -57,6 +57,7 @@ export interface AuthResponse {
     user: User;
   };
   error?: string;
+  code?:string;
   message?: string;
 }
 
@@ -65,14 +66,18 @@ class AuthService {
   private refreshToken: string | null = null;
   private user: User | null = null;
   private nativeGoogleSession?: Promise<AuthResponse>;
+  private nativeAgreement?:string;
   async rememberGooglePolicyAgreement(versions: Record<string, string>): Promise<void> {
-    await AsyncStorage.setItem(SIGN_IN_POLICIES_KEY, JSON.stringify({ versions, at: Date.now() }));
+    const agreement = JSON.stringify({ versions, at: Date.now() });
+    if (Platform.OS === "web") await AsyncStorage.setItem(SIGN_IN_POLICIES_KEY, agreement);
+    else this.nativeAgreement = agreement;
   }
 
   private async acceptGooglePolicies(): Promise<void> {
     try {
-      const saved = await AsyncStorage.getItem(SIGN_IN_POLICIES_KEY);
-      await AsyncStorage.removeItem(SIGN_IN_POLICIES_KEY);
+      const saved = Platform.OS === "web" ? await AsyncStorage.getItem(SIGN_IN_POLICIES_KEY) : this.nativeAgreement;
+      this.nativeAgreement = undefined;
+      if (Platform.OS === "web") await AsyncStorage.removeItem(SIGN_IN_POLICIES_KEY);
       if (!saved) return;
       const { versions, at } = JSON.parse(saved);
       if (!versions || !Object.keys(versions).length || !Number.isFinite(at) || Date.now() - at > GOOGLE_SESSION_TIMEOUT) return;
@@ -353,7 +358,7 @@ class AuthService {
     licenseNumber?: string;
     referralCode?: string;
     description?: string;
-    acceptedPolicies?: Record<string, string>;
+    acceptedPolicies: Record<string, string>;
   }): Promise<AuthResponse> {
     try {
       const response = await fetch(`${API_BASE}/api/auth/dealer/register`, {
@@ -366,6 +371,7 @@ class AuthService {
       if (!response.ok || !payload?.success || !payload?.data?.token) {
         return {
           success: false,
+          code:payload?.code,
           error: payload?.error || "Failed to register dealer account",
         };
       }

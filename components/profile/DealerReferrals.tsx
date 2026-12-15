@@ -1,5 +1,6 @@
+import {WEB_ORIGIN} from "@/constants/links";
 import { useState } from "react";
-import { Platform, Share, Text, View } from "react-native";
+import { Linking, Platform, Share, Text, View } from "react-native";
 import { Button } from "@/components/ui/Button";
 import { requestRoute } from "@/services/route-request";
 import { useToast } from "@/components/ui/ToastBanner";
@@ -27,9 +28,10 @@ export function DealerReferrals() {
     setLoading(false);
   };
 
-  const share = async (data: Referrals) => {
-    const url = data.shareUrl || `https://hand2mart.me/dealer/register?ref=${encodeURIComponent(data.code)}`;
+  const share = async (data: Referrals, whatsapp=false) => {
+    const url = WEB_ORIGIN+`/dealer/register?ref=${encodeURIComponent(data.code)}`;
     try {
+      if(whatsapp) return await Linking.openURL("https://wa.me/?text="+encodeURIComponent("Join Hand2Mart "+url));
       if (Platform.OS !== "web") await Share.share({ message: `Join Hand2Mart with my referral code ${data.code}: ${url}` });
       else if (navigator.share) await navigator.share({ title: "Join Hand2Mart", url });
       else {
@@ -48,7 +50,8 @@ export function DealerReferrals() {
         <Text selectable className="text-slate-700">Referral code {summary.code}</Text>
         <Text className="text-slate-700">{summary.freeSelloutsRemaining} free sellouts left · {summary.freeSelloutsEarned} earned</Text>
         {summary.referrals.map((referral) => <Text key={referral.id} className="text-slate-700">{referral.dealershipName} · {referral.status}</Text>)}
-        <Button title="Share referral link" variant="secondary" onPress={() => void share(summary)} />
+        <Button title="Share on WhatsApp" variant="wa" onPress={()=>void share(summary,true)}/>
+        <Button title="Share invite" variant="glow" onPress={() => void share(summary)} />
       </> : null}
       {error ? <Text accessibilityRole="alert" className="text-red-800">{error}</Text> : null}
       <Button title={summary ? "Refresh referrals" : "View referral activity"} loading={loading} variant="secondary" onPress={() => void load()} />

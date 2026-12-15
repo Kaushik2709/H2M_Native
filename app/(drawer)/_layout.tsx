@@ -1,3 +1,5 @@
+import {sellNavLabel} from "@/lib/closed-launch";
+import {useAuth} from "@/contexts/AuthContext";
 import { Drawer, DrawerContentScrollView, useDrawerStatus, type DrawerContentComponentProps } from "expo-router/drawer";
 import { Ionicons } from "@expo/vector-icons";
 import { usePathname, useRouter } from "expo-router";
@@ -25,6 +27,7 @@ const links = [
 ] as const;
 
 function MarketplaceDrawer(props: DrawerContentComponentProps) {
+  const {user}=useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -44,18 +47,19 @@ function MarketplaceDrawer(props: DrawerContentComponentProps) {
                 onPress={() => props.navigation.closeDrawer()}
                 style={({ pressed }) => [styles.close, pressed && styles.selected]}
               >
-                <Ionicons aria-hidden allowFontScaling={false} name="close-outline" size={24} color={Market.forest} />
+                <Ionicons aria-hidden allowFontScaling={false} name="close-outline" size={24} color={Market.ink} />
               </NativePressable>
             ) : null}
           </View>
           {links.map((link, index) => {
             const selected = pathname === link.href;
-            const color = selected ? Market.forest : Market.muted;
+            const title=link.href==="/Sell"?sellNavLabel(user):link.title;
+            const color = selected ? Market.primaryStrong : Market.muted;
             return (
               <NativePressable
                 key={link.href}
                 accessibilityRole="button"
-                accessibilityLabel={link.title}
+                accessibilityLabel={title}
                 tabIndex={open ? undefined : -1}
                 accessibilityState={{ selected }}
                 aria-current={selected ? "page" : undefined}
@@ -71,7 +75,7 @@ function MarketplaceDrawer(props: DrawerContentComponentProps) {
                 }}
               >
                 <Ionicons aria-hidden allowFontScaling={false} name={link.icon} color={color} size={21} />
-                <Text style={[styles.label, { color, fontWeight: selected ? "800" : "600" }]}>{link.title}</Text>
+                <Text style={[styles.label, { color, fontWeight: selected ? "800" : "600" }]}>{title}</Text>
                 {mobile && selected ? <Ionicons aria-hidden allowFontScaling={false} name="checkmark" size={17} color={color} /> : null}
               </NativePressable>
             );

@@ -10,7 +10,7 @@ export const Loading = ({
 }) => {
 	return (
 		<View className="flex-row items-center justify-center" style={{ gap: 10 }}>
-			<ActivityIndicator size={size} color="#4F46E5" />
+			<ActivityIndicator size={size} color="#2463EB" />
 			{label ? <Text className="text-sm text-gray-600">{label}</Text> : null}
 		</View>
 	);

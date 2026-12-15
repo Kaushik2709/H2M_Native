@@ -1,4 +1,4 @@
-import type { ChatDocumentKind, ChatListingCard, ChatMessage, ChatThread } from "@/types";
+import type { ChatListingCard, ChatMessage, ChatThread } from "@/types";
 
 export const senderOf = (message: ChatMessage) => message.sender || (message.direction === "inbound" ? "self" : "agent");
 export const isDirectChat = (thread: ChatThread) => Boolean(thread.handoffKey || thread.counterpartyRole);
@@ -71,30 +71,9 @@ export function quickReplies(thread: ChatThread | null, depositsOffered: boolean
     }).slice(0, 6);
 }
 
-export const documentLabels: Record<ChatDocumentKind, string> = {
-  rc: "RC", insurance: "Insurance", puc: "PUC certificate", fitness: "Fitness certificate",
-  service: "Service record", loan: "Loan closure / NOC", invoice: "Purchase invoice", papers: "Papers",
-};
-
-export function pendingDocuments(messages: ChatMessage[]) {
-  const pending = new Map<ChatDocumentKind, string>();
-  for (const message of messages) {
-    if (senderOf(message) === "counterparty" && Array.isArray(message.document_requests)) {
-      for (const kind of message.document_requests) {
-        if (Object.hasOwn(documentLabels, kind)) pending.set(kind, message.id);
-      }
-    }
-    if (senderOf(message) === "self" && message.shared_document) {
-      pending.delete(message.shared_document.kind as ChatDocumentKind);
-      pending.delete("papers");
-    }
-  }
-  return [...pending.entries()];
-}
-
 export function flagWarning(flags?: string[]) {
   if (flags?.includes("off_app_payment") || flags?.includes("payment_id")) {
-    return "Keep payments in Hand2Mart. Never send a deposit directly to a dealer.";
+    return "Never pay a token or advance outside Hand2Mart. Hand2Mart never asks you to pay a dealer directly to hold a car.";
   }
   if (flags?.includes("phone_number")) return "A phone number was shared. Keep bookings and payments in Hand2Mart.";
 }

@@ -1,3 +1,6 @@
+import {useAuth} from "@/contexts/AuthContext";
+import {canSell} from "@/lib/closed-launch";
+import {siteLink} from "@/lib/chat-links";
 import { Link } from "expo-router";
 import { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -5,15 +8,16 @@ import { Market } from "@/constants/marketplace";
 import { Button } from "@/components/ui/Button";
 import { marketplaceDestination } from "@/utils/marketplace-links";
 
-const inlineMarkup = /(\[[^\]\n]+\]\((?:https?:\/\/|\/(?!\/))[^\s)]*\)|https?:\/\/[^\s<>*]+|\/(?:vehicles\/[a-f0-9-]{36}|(?:bookings|test-drives|purchase-requests)(?=[?/#\s]|$))(?:\?[^\s<>*]+)?|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/gi;
+const inlineMarkup = /(\[[^\]\n]+\]\((?:https?:\/\/|\/(?!\/))[^\s)]*\)|https?:\/\/[^\s<>*]+|\/(?:vehicles\/[a-f0-9-]{36}|(?:sell|chat)(?=[?/#\s]|$)|(?:bookings|test-drives|purchase-requests)(?=[?/#\s]|$))(?:\?[^\s<>*]+)?|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/gi;
 
 function ReplyLink({ url, label }: { url: string; label?: string }) {
+  const {user}=useAuth();
   const destination = marketplaceDestination(url, true);
   if (destination) {
     const name = typeof destination === "string" ? destination : destination.pathname;
     const fallback = name === "/Bookings" ? "View activity" : name === "/Sell" ? "Sell a vehicle" :
       name === "/vehicles/[id]" ? (typeof destination === "object" && destination.params?.inspect === "1" ? "Book an inspection" : "View vehicle") : url;
-    return <Link href={destination} style={styles.link}>{label ?? fallback}</Link>;
+    return <Link href={destination} style={styles.link}>{label ?? siteLink(url,{canSell:canSell(user)})?.label ?? fallback}</Link>;
   }
   try {
     const address = new URL(url);
@@ -133,10 +137,10 @@ export function AssistantReply({ text }: { text: string }) {
 
 const styles = StyleSheet.create({
   reply: { gap: 3 },
-  text: { color: Market.ink, fontSize: 15, lineHeight: 22 },
+  text: { fontFamily:"Inter_400Regular", color: Market.ink, fontSize: 15, lineHeight: 22 },
   title: { fontWeight: "700", fontSize: 16 },
   bold: { fontWeight: "700" },
-  link: { color: Market.forest, fontWeight: "700", textDecorationLine: "underline" },
+  link: { color: Market.ink, fontWeight: "700", textDecorationLine: "underline" },
   paragraphBreak: { height: 5 },
   tableRow: { flexDirection: "row", borderBottomWidth: 1, borderColor: Market.line },
   tableCell: { width: 130, padding: 8 },

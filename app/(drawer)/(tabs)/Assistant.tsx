@@ -1,3 +1,4 @@
+import {AgentNotes,Bubble,Typing} from "@/components/chat/MessageContent";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { Redirect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -33,7 +34,7 @@ type AssistantRoute = { listingId?: string; threadId?: string; prefill?: string;
 
 export default function AssistantEntry() {
   const params = useLocalSearchParams<AssistantRoute>();
-  return <Redirect href={{ pathname: "/chat", params: { listing: params.listingId, thread: params.threadId, prefill: params.prefill } }} />;
+  return <Redirect href={{ pathname: "/chat", params: { mode: "assistant", listing: params.listingId, thread: params.threadId, prefill: params.prefill } }} />;
 }
 export function AssistantScreen({ workspace, onThread, onOpenMessages, onHistoryChanged, onPrefillSent, onMissingThread, initialActions }: {
   workspace: AssistantRoute; onThread: (id: string) => void; onOpenMessages: (id: string) => void;
@@ -307,7 +308,22 @@ export function AssistantScreen({ workspace, onThread, onOpenMessages, onHistory
           setLocalRetry(undefined);
           chatScroll.follow();
           const next = mergeTurnMessages(result.data.thread, thread.messages || [], outgoingMessage, result.data.replies);
+          const { cards, quick_replies, comparison } = result.data;
+          const last = next.messages?.at(-1);
+          if (last && senderOf(last) === "agent") {
+            next.messages = next.messages?.map((message) =>
+              message !== last
+                ? message
+                : {
+                    ...message,
+                    cards: message.cards ?? cards,
+                    quick_replies: message.quick_replies ?? quick_replies,
+                    comparison: message.comparison ?? comparison,
+                  },
+            );
+          }
           setSession(next);
+
           if (visible.current) onThread(next.id);
           const replyActions = result.data.actions;
           turnActions = Array.isArray(replyActions) ? replyActions.filter((action) => action?.type === "connect_dealer" || (action?.type === "reply" && Boolean(action.text?.trim()))) : [];
@@ -388,7 +404,7 @@ export function AssistantScreen({ workspace, onThread, onOpenMessages, onHistory
           const key = JSON.stringify([session.id, action.listing_id, text]);
           const attempt = handoffAttempt.current?.key === key ? handoffAttempt.current : { key, id: randomUUID() };
           handoffAttempt.current = attempt;
-          const response = await chatService.connectDealer(action.listing_id, text || undefined, attempt.id);
+          const response = await chatService.connectDealer(action.listing_id, text || undefined, attempt.id,session.id);
           if (!current()) return;
           if (response.success && response.data?.threadId) {
             handoffAttempt.current = undefined;
@@ -413,8 +429,8 @@ export function AssistantScreen({ workspace, onThread, onOpenMessages, onHistory
         const response = await assistantService.resumeAgent(session.id);
         if (!current()) return;
         if (response.success && response.data) {
-          const latest = await assistantService.loadSession(session.id);
-          if (current()) setSession(latest.data || { ...session, ...response.data, agentActive: true });
+          setSession(response.data);
+          onPrefillSent(response.data.id);
         } else setError(response.error || "Could not resume the assistant.");
       }
     } finally { if (current()) { setBusy(false); sendLock.current = false; } }
@@ -431,11 +447,11 @@ export function AssistantScreen({ workspace, onThread, onOpenMessages, onHistory
   );
 
   return (
-    <ChatKeyboardView embedded={Boolean(workspace)} style={{ backgroundColor: "#F6F7F3" }}>
+    <ChatKeyboardView embedded={Boolean(workspace)} style={{ backgroundColor: "#F7F7F2" }}>
       <ScrollView style={{ flex: 1, minHeight: 0 }} ref={chatScroll.ref} onLayout={chatScroll.onViewportLayout} onContentSizeChange={chatScroll.onContentSizeChange} onScroll={chatScroll.onScroll} scrollEventThrottle={16} contentContainerStyle={{ width: "100%", maxWidth: 760, alignSelf: "center", padding: 18, gap: 12 }} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" className="text-lg font-bold text-market-green">
+        {(!items.length||seller||state==="in_deal")&&<Text accessibilityRole="header" className="text-lg font-bold text-market-primary">
           {state === "in_deal" || session?.engineRole === "mediator" ? "Deal mediator" : seller ? "Sell assistant" : session?.engineRole === "buyer" ? "Buyer assistant" : "Hand2Mart assistant"}
-        </Text>
+        </Text>}
         {!online || connectionLost ? <Text accessibilityRole="alert" className="rounded-xl bg-amber-50 p-3 text-amber-950">
           {!online ? "You’re offline. Your draft is saved." : "Connection unavailable. Try again when you’re back online."}
         </Text> : null}
@@ -447,33 +463,34 @@ export function AssistantScreen({ workspace, onThread, onOpenMessages, onHistory
           const sender = senderOf(message);
           const agent = sender === "agent";
           return (
-            <View key={message.id} className={cards || message.cards?.length ? "self-stretch gap-2" : `max-w-[90%] gap-2 ${sender === "self" ? "self-end" : "self-start"}`}>
+            <View key={message.id} className="gap-2">
               {!cards && (message.text || message.media_url) ? (
-                <View className={`p-3 gap-2 rounded-2xl ${sender === "self" ? "bg-blue-700" : "bg-white"}`}>
+                <Bubble sender={sender}>
                   {message.text ? agent ? <AssistantReply text={message.text} /> : <Text selectable className={sender === "self" ? "text-white" : "text-slate-900"}>{message.text}</Text> : null}
                   {message.media_url ? <ChatDocument url={message.media_url} type={message.type} label={message.shared_document?.label} /> : null}
-                </View>
+                </Bubble>
               ) : null}
               {cards || message.cards?.length ? <ChatListingCards cards={cards ?? message.cards ?? []} disabled={replyDisabled}
                 onInterested={(card) => void send(undefined, `I'm interested in the ${card.title}`, card.id)} /> : null}
-              {message.dealer_chat ? <Button title={`Open chat with ${message.dealer_chat.name}`} size="sm" variant="secondary"
+              {agent&&<AgentNotes message={message} threadId={session?.id} openChat={showMessages}/>}
+              {message.dealer_chat ? <Button title={`Open chat with ${message.dealer_chat.name}`} size="sm" variant="wa"
                 onPress={() => showMessages(message.dealer_chat!.threadId)} /> : null}
             </View>
           );
         })}
-        {!paused && session?.dealerChat ? <Button title={`Open chat with ${session.dealerChat.name}`} variant="secondary"
+        {!paused && session?.dealerChat ? <Button title={`Open chat with ${session.dealerChat.name}`} variant="wa"
           onPress={() => showMessages(session.dealerChat!.threadId)} /> : null}
         {!paused && actions.filter((action) => (depositsOffered || action.type !== "reply" || !isDepositShortcut(action.label, action.text)) &&
           !(action.type === "connect_dealer" && session?.dealerChat && (!action.listing_id || action.listing_id === session.listingId))).map((action, index) => (
           <Button
             key={`${action.listing_id ?? "thread"}:${index}`}
             title={typeof action.label === "string" && action.label.trim() ? action.label.trim() : action.type === "reply" ? action.text?.trim() || "Reply" : "Connect to seller"}
-            variant="secondary"
+            variant={action.type==="connect_dealer"?"wa":index===0?"glow":"outline"}
             disabled={busy || loadingSession}
             onPress={() => action.type === "reply" ? void send(undefined, action.text?.trim()) : void switchMode(true, action)}
           />
         ))}
-        {pendingThread || (busy && !paused) ? <Text accessibilityLiveRegion="polite" className="text-slate-600">Preparing a reply…</Text> : null}
+        {pendingThread || (busy && !paused) ? <Typing/> : null}
         {ownedListing && ownedListing.id === sellerListingId ? <View className="gap-2 border-t border-market-line pt-3">
           <Text className="font-semibold text-market-ink">{ownedListing.title} · {({
             draft: "Private draft", pending_approval: "Awaiting approval", rejected: "Correction requested", live: "Live",
@@ -503,7 +520,7 @@ export function AssistantScreen({ workspace, onThread, onOpenMessages, onHistory
           disabled={!online || busy} onPress={() => void send(undefined, prefill, undefined, true)} /> : null}
         {threadUnavailable && !loadingSession ? <Button title="Retry conversation" variant="secondary" onPress={() => setLoadAttempt((attempt) => attempt + 1)} /> : null}
         {session && !seller && !session.dealerChat && !actions.length && (session.listingId || listingId) ?
-          <Button title="Connect to seller" variant="secondary" disabled={replyDisabled} onPress={() => void switchMode(true)} /> : null}
+          <Button title="Connect to dealer" variant="wa" disabled={replyDisabled} onPress={() => void switchMode(true)} /> : null}
       </ScrollView>
       {chatScroll.awayFromLatest && session?.messages?.length ? (
         <View className="self-end px-4 py-1">
@@ -511,19 +528,19 @@ export function AssistantScreen({ workspace, onThread, onOpenMessages, onHistory
         </View>
       ) : null}
       {!dealerCopy && !threadUnavailable ? (
-        <View className="w-full max-w-[760px] self-center gap-2 p-4 border-t border-slate-200 bg-white">
+        <View className="w-full max-w-[760px] self-center gap-2 p-2 border-t border-market-line bg-white">
+          {!paused && !replyDisabled && suggestions.length ? (
+            <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {suggestions.map(({ label, text }) => <Button key={label} title={label} size="sm" variant="chip" onPress={() => void send(undefined, text)} />)}
+            </ScrollView>
+          ) : null}
+          <View className="flex-row gap-2">
           {!paused ? (
             <ChatAttachmentPicker label={documentStep ? "Attach private RC" : "Attach photo"} fileName={attachment.files.length > 1 ? `${attachment.files.length} attachments` : attachment.file?.name} error={attachment.error} disabled={busy || loadingSession} picking={attachment.picking}
               onPick={() => void attachment.pick({ multiple: false, imagesOnly: !documentStep })} onRemove={attachment.clear} />
           ) : null}
-          {!paused && !replyDisabled && suggestions.length ? (
-            <ScrollView horizontal keyboardShouldPersistTaps="handled" showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-              {suggestions.map(({ label, text }) => <Button key={label} title={label} size="sm" variant="secondary" onPress={() => void send(undefined, text)} />)}
-            </ScrollView>
-          ) : null}
-          <View className="flex-row gap-2">
-            <TextInput accessibilityLabel="Ask an assistant question" placeholder="Ask a question" placeholderTextColor="#52615A" value={draft}
-              multiline style={{ maxHeight: 120, minHeight: 46, paddingVertical: 8 }} onChangeText={saveDraft} editable={!busy && !pendingThread && !loadingSession && !paused && !(autoOpener && !error)} maxLength={12000} className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-xl px-3 text-slate-900" />
+            <TextInput accessibilityLabel="Ask an assistant question" placeholder="Message the Hand2Mart agent" placeholderTextColor="#5E6678" value={draft}
+              multiline style={{ maxHeight: 120, minHeight: 46, paddingVertical: 8 }} onChangeText={saveDraft} editable={!busy && !pendingThread && !loadingSession && !paused && !(autoOpener && !error)} maxLength={12000} className="flex-1 min-w-0 bg-slate-50 border border-slate-200 rounded-3xl px-3 text-market-ink" />
             <Button title="Send" loading={busy && !paused} disabled={!online || (!draft.trim() && !attachment.file) || attachment.picking || paused || Boolean(pendingThread) || loadingSession} onPress={() => void send()} />
           </View>
         </View>

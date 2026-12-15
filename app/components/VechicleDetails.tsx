@@ -1,3 +1,6 @@
+import {useRcTransfer} from "@/components/vehicle/RcTransfer";
+import {purchaseRequestService} from "@/services/purchase-request.service";
+import {buyerActionsFor} from "@/lib/buyer-actions";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { chatEntry } from "@/utils/chat-entry";
 import {
@@ -68,13 +71,14 @@ type DetailTab = (typeof TABS)[number]["value"];
 export default function VechicleDetails() {
   const { id, inspect } = useLocalSearchParams<{ id?: string; inspect?: string }>();
   const listingId = typeof id === "string" ? id : undefined;
-  return <VehicleDetailScreen key={listingId} id={listingId} inspect={inspect === "1"} />;
+  const {user}=useAuth();
+  return <VehicleDetailScreen key={`${listingId}:${user?.id}:${inspect}`} id={listingId} inspect={inspect === "1"} />;
 }
 
 function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean }) {
   const router = useRouter();
   const { isAuthenticated, user } = useAuth();
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, fontScale } = useWindowDimensions();
   const { isWishlisted, toggleWishlist } = useWishlist();
   const { showToast } = useToast();
 
@@ -155,21 +159,23 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
 
   const depositAvailable = paymentConfig?.bookingDeposits === "demo" ||
     (paymentConfig?.bookingDeposits === "live" && paymentConfig.enabled);
+  const rc=useRcTransfer();
+  const buyer=buyerActionsFor(user,vehicle);
   const ownerView = !!user && vehicle?.ownerId === user.id;
   const unavailable = ownerView || vehicle?.saleStatus === "sold" || vehicle?.saleStatus === "withdrawn" ||
     (vehicle?.listingStatus != null && vehicle.listingStatus !== "live");
   const dealerId = vehicle?.dealer?.id || vehicle?.dealerId;
   const availableListingId = unavailable ? undefined : vehicle?.id;
-  const inspectionVehicleId = dealerId ? availableListingId : undefined;
+  const inspectionVehicleId = buyer.inspection && dealerId ? availableListingId : undefined;
 
   useEffect(() => {
-    if (!inspectionVehicleId) return;
+    if (!inspectionVehicleId||isAuthenticated) return;
     let active = true;
     void inspectionService.options(inspectionVehicleId).then((result) => {
       if (active && result.success) setInspectionAvailable(Boolean(result.data?.providers?.length));
     });
     return () => { active = false; };
-  }, [inspectionVehicleId]);
+  }, [inspectionVehicleId,isAuthenticated]);
 
   useEffect(() => {
     if (!availableListingId) return;
@@ -247,7 +253,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
   const requireLogin = (actionName: string): boolean => {
     if (isAuthenticated) return true;
     showToast("Sign in required", `Sign in to ${actionName}.`, "warning");
-    router.push("/auth");
+    router.push({pathname:"/auth",params:{next:`/vehicles/${encodeURIComponent(id||"")}${inspect?"?inspect=1":""}`}});
     return false;
   };
 
@@ -283,6 +289,23 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
       });
       if (response.success) {
         setBookingIntent(null);
+        if (rc.checked) {
+          const latest = await purchaseRequestService.getForVehicle(vehicle.id);
+          const requestId = latest.data?.id;
+          const transfer = requestId
+            ? await rc.run(() => purchaseRequestService.requestRcTransfer(requestId))
+            : undefined;
+          showToast(
+            bookingIntent === "book" ? "Vehicle reserved" : "Order request sent",
+            transfer?.success
+              ? "Hand2Mart will handle the RC transfer."
+              : "RC transfer was not added. You can request it from Offers.",
+            transfer?.success ? "success" : "warning",
+          );
+          router.push({ pathname: "/Bookings", params: { tab: "offers", incoming: "0" } });
+          return;
+        }
+
         showToast(bookingIntent === "book" ? "Vehicle reserved" : "Order request sent", undefined, "success");
         router.push("/(drawer)/(tabs)/Bookings");
       } else {
@@ -309,7 +332,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
 
   if (id && loading) {
     return (
-      <SafeAreaView className="flex-1 bg-[#F6F7F3] p-4">
+      <SafeAreaView className="flex-1 bg-market-canvas p-4">
         <ShimmerBlock height={300} borderRadius={24} />
         <ShimmerBlock height={120} borderRadius={24} style={{ marginTop: 16 }} />
         <ShimmerBlock height={240} borderRadius={24} style={{ marginTop: 16 }} />
@@ -319,7 +342,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
 
   if (error || !vehicle) {
     return (
-      <SafeAreaView className="flex-1 bg-[#F6F7F3] justify-center px-6">
+      <SafeAreaView className="flex-1 bg-market-canvas justify-center px-6">
         <EmptyState
           icon="car-sport-outline"
           title="Vehicle unavailable"
@@ -345,11 +368,10 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
   const showState = state && !locality.split(",").some((part) => part.trim().toLowerCase() === state.toLowerCase());
 
   return (
-    <View style={styles.screen}>
+    <SafeAreaView edges={["top"]} style={styles.screen}>
       <ScrollView ref={listingScroll} style={styles.screen} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <ListingGallery key={vehicle.id} images={vehicle.images} width={galleryWidth}>
-          <SafeAreaView
-            edges={["top"]}
+          <View
             style={{ position: "absolute", top: 0, left: 0, right: 0 }}
           >
             <View className="flex-row items-center justify-between px-4 pt-2">
@@ -359,7 +381,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                 className="w-11 h-11 rounded-full bg-white items-center justify-center"
                 style={Shadows.sm}
               >
-                <Ionicons name="arrow-back" size={20} color="#0F172A" />
+                <Ionicons name="arrow-back" size={20} color="#0F1729" />
               </ScalePressable>
 
               <View className="flex-row items-center gap-2">
@@ -367,7 +389,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                   <ScalePressable accessibilityRole="button" accessibilityLabel="Share this vehicle"
                     onPress={() => void shareListing(vehicle)}
                     className="w-11 h-11 rounded-full bg-white items-center justify-center" style={Shadows.sm}>
-                    <Ionicons name="share-social-outline" size={20} color="#0F172A" />
+                    <Ionicons name="share-social-outline" size={20} color="#0F1729" />
                   </ScalePressable>
                 ) : null}
                 <ScalePressable
@@ -380,12 +402,12 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                   <Ionicons
                     name={saved ? "heart" : "heart-outline"}
                     size={20}
-                    color={saved ? "#EF4444" : "#0F172A"}
+                    color={saved ? "#EF4444" : "#0F1729"}
                   />
                 </ScalePressable>
               </View>
             </View>
-          </SafeAreaView>
+          </View>
 
         </ListingGallery>
 
@@ -443,7 +465,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                 <Text className="text-[10px] font-bold text-slate-400 tracking-widest uppercase">
                   EST. EMI
                 </Text>
-                <Text className="text-sm font-extrabold text-blue-600 mt-0.5">
+                <Text className="text-sm font-extrabold text-market-primary mt-0.5">
                   {formatINR(monthlyEMI)}/mo
                 </Text>
               </View>
@@ -458,7 +480,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
             <View className="mt-4"><VehicleFacts vehicle={vehicle} /></View>
 
             <View style={styles.quickActions}>
-              {!unavailable && vehicle.testDriveAvailable === true && (vehicle.dealerId || vehicle.dealer?.id) ? (
+              {!unavailable && buyer.testDrive && vehicle.testDriveAvailable === true && (vehicle.dealerId || vehicle.dealer?.id) ? (
                 <NativePressable
                   accessibilityRole="button"
                   accessibilityLabel="Schedule test drive"
@@ -475,7 +497,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
               <NativePressable
                 accessibilityRole="button"
                 accessibilityLabel="Make Offer"
-                disabled={unavailable}
+                disabled={unavailable||!buyer.purchase}
                 onPress={() => {
                   if (requireLogin("send an offer")) setOfferOpen(true);
                 }}
@@ -485,14 +507,16 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                 <Text style={[styles.quickActionLabel, styles.offerLabel]}>Make Offer</Text>
               </NativePressable>
             </View>
-            {!unavailable ? (
-              <View className="mt-3"><Button title={vehicle.vehicleType === "bike" ? "Ask about this bike" : "Ask about this car"} variant="secondary"
-                onPress={() => openListingChat(false)} /></View>
-            ) : null}
+            {buyer.note&&<Text className="mt-3 text-market-muted">{buyer.note}</Text>}
+            {!unavailable&&buyer.purchase&&<View className="mt-4 gap-3">
+            {depositAvailable&&vehicle.saleStatus!=="reserved"&&<Button title="Book ₹1,000" variant="soft" onPress={()=>{if(requireLogin("reserve this vehicle"))setBookingIntent("book")}}/>}
+            <Button title="Request full purchase" variant="outline" onPress={()=>{if(requireLogin("request this purchase"))setBookingIntent("place_order")}}/>
+            {isAuthenticated?rc.optIn:<Button title="Let Hand2Mart handle the RC transfer" variant="ghost" onPress={()=>requireLogin("request RC transfer")}/>}
+            </View>}
           </View>
         </View>
 
-        <VehicleRegistrationDetails vehicle={vehicle} />
+        <VehicleRegistrationDetails vehicle={vehicle} signIn={()=>requireLogin("view vehicle history")} />
 
         {/* Vehicle information */}
         <View style={styles.section}>
@@ -502,7 +526,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
               return (
                 <NativePressable key={value} accessibilityRole="tab" accessibilityState={{ selected }} aria-selected={selected}
                   onPress={() => setActiveTab(value)}
-                  className={`min-h-[44px] justify-center rounded-xl px-3 ${selected ? "bg-market-forest" : "bg-market-light"}`}>
+                  className={`min-h-[44px] justify-center rounded-xl px-3 ${selected ? "bg-market-ink" : "bg-market-light"}`}>
                   <Text className={`text-sm font-semibold ${selected ? "text-white" : "text-market-ink"}`}>
                     {label}{value === "reviews" && reviews.length > 0 ? ` (${reviews.length})` : ""}
                   </Text>
@@ -537,7 +561,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                           <Text className="text-xs font-semibold text-slate-600">Exterior</Text>
                           <Text className="text-xs font-bold text-slate-900">{vehicle.exteriorScore}/10</Text>
                         </View>
-                        <AnimatedProgressBar percentage={vehicle.exteriorScore * 10} fillColor="#2563EB" />
+                        <AnimatedProgressBar percentage={vehicle.exteriorScore * 10} fillColor={Market.primary} />
                       </View>
                     ) : null}
                     {vehicle.interiorScore ? (
@@ -546,7 +570,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                           <Text className="text-xs font-semibold text-slate-600">Interior</Text>
                           <Text className="text-xs font-bold text-slate-900">{vehicle.interiorScore}/10</Text>
                         </View>
-                        <AnimatedProgressBar percentage={vehicle.interiorScore * 10} fillColor="#059669" />
+                        <AnimatedProgressBar percentage={vehicle.interiorScore * 10} fillColor={Market.wa} />
                       </View>
                     ) : null}
                     {vehicle.engineScore ? (
@@ -555,7 +579,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                           <Text className="text-xs font-semibold text-slate-600">Engine & Mechanical</Text>
                           <Text className="text-xs font-bold text-slate-900">{vehicle.engineScore}/10</Text>
                         </View>
-                        <AnimatedProgressBar percentage={vehicle.engineScore * 10} fillColor="#0F172A" />
+                        <AnimatedProgressBar percentage={vehicle.engineScore * 10} fillColor={Market.ink} />
                       </View>
                     ) : null}
                   </View>
@@ -602,9 +626,9 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                     onPress={() => {
                       if (requireLogin("write a review")) setWriteReviewOpen(true);
                     }}
-                    className="bg-blue-50 px-3 py-1.5 rounded-full"
+                    className="bg-market-light px-3 py-1.5 rounded-full"
                   >
-                    <Text className="text-xs font-bold text-blue-700">+ Write Review</Text>
+                    <Text className="text-xs font-bold text-market-primary-strong">+ Write Review</Text>
                   </ScalePressable>
                 </View>
 
@@ -677,7 +701,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
             listingScroll.current?.scrollTo({ y: nativeEvent.layout.y, animated: false });
           }}>
           {isAuthenticated ? (
-          <InspectionBooking key={`${user?.id}:${inspectionVehicleId}`} vehicleId={inspectionVehicleId} available={inspectionAvailable} />
+          <InspectionBooking key={`${user?.id}:${inspectionVehicleId}`} vehicleId={inspectionVehicleId} car={displayTitle} autoOpen={inspect} />
           ) : (
           <View className="mx-4 mt-4"><Button title="Sign in to book an inspection" variant="secondary"
             onPress={() => requireLogin("book an inspection")} /></View>
@@ -772,7 +796,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
               <Text className="text-xs font-bold text-slate-400 uppercase tracking-wider">
                 Estimated Monthly EMI
               </Text>
-              <Text className="text-2xl font-black text-blue-600">{formatINR(monthlyEMI)}</Text>
+              <Text className="text-2xl font-black text-market-primary">{formatINR(monthlyEMI)}</Text>
             </View>
           </View>
         </View>
@@ -797,7 +821,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
                   <Text className="text-xs text-slate-600">{offer.dealer?.dealershipName || offer.city}{typeof offer.distanceKm === "number" ? ` · ${offer.distanceKm.toFixed(1)} km` : ""}</Text>
                 </Pressable>
                 <View className="items-end gap-1">
-                  <Text className="font-bold text-blue-700">{formatINR(offer.price)}</Text>
+                  <Text className="font-bold text-market-primary-strong">{formatINR(offer.price)}</Text>
                   {offer.dealer?.address || offer.dealer?.location ? <Button title="Directions" variant="ghost" size="sm" onPress={() => {
                     const location = offer.dealer?.location;
                     const place = typeof location === "object" && location && typeof location.latitude === "number" && typeof location.longitude === "number"
@@ -815,43 +839,14 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
       {/* Sticky Bottom Bar */}
       <SafeAreaView edges={["bottom", "left", "right"]} style={styles.actionsSafeArea}>
         <View style={styles.bottomActions}>
-          <View className="flex-1 min-w-[125px]">
-            <Button
-              title="Talk to the dealer"
-              disabled={unavailable}
-              variant="secondary"
-              leftIcon="chatbubble-ellipses-outline"
-              onPress={() => openListingChat(true)}
-            />
-          </View>
-          {depositAvailable && vehicle.saleStatus !== "reserved" ? (
-            <View className="flex-1 min-w-[125px]">
-              <Button
-                title="Reserve ₹1,000"
-                variant="secondary"
-                disabled={unavailable}
-                onPress={() => {
-                  if (requireLogin("reserve this vehicle")) setBookingIntent("book");
-                }}
-              />
-            </View>
-          ) : null}
-          <View className="flex-1 min-w-[125px]">
-            <Button
-              title="Request full purchase"
-              variant="dark"
-              disabled={unavailable}
-              leftIcon="checkmark-circle-outline"
-              onPress={() => {
-                if (requireLogin("request this purchase")) setBookingIntent("place_order");
-              }}
-            />
-          </View>
+          {windowWidth >= 440 * Math.max(1, fontScale) && <View className="flex-1 justify-center"><Text numberOfLines={1} className="text-market-muted text-xs">{displayTitle}</Text><Text numberOfLines={1} adjustsFontSizeToFit className="font-bold text-market-ink">{formatINR(vehicle.price)}</Text></View>}
+          <Button title="Dealer" size="sm" disabled={unavailable} variant="outline" leftIcon="storefront-outline" onPress={()=>openListingChat(true)}/>
+          <Button title={vehicle.vehicleType==="bike"?"Ask about this bike":"Ask about this car"} size="sm" leftIcon="sparkles" variant="glow" disabled={unavailable} onPress={()=>openListingChat(false)}/>
         </View>
       </SafeAreaView>
 
       <ConfirmDialog
-        visible={bookingIntent !== null}
+        visible={bookingIntent !== null && !rc.terms}
         title={bookingIntent === "book" ? "Reserve this vehicle?" : "Request to buy?"}
         description={bookingIntent === "book"
           ? `Hold ${displayTitle} with ₹1,000 from your Hand2Mart wallet. Check your booking for the refund deadline.`
@@ -860,7 +855,8 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
         loading={bookNowLoading}
         onConfirm={() => void handleConfirmBooking()}
         onCancel={() => setBookingIntent(null)}
-      />
+      >{rc.optIn}</ConfirmDialog>
+      {rc.terms}
 
       <TestDriveModal
         visible={testDriveOpen}
@@ -881,7 +877,7 @@ function VehicleDetailScreen({ id, inspect }: { id?: string; inspect: boolean })
         onSubmitted={reloadVehicleData}
       />
 
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -898,5 +894,5 @@ const styles = StyleSheet.create({
   offerLabel: { color: Market.green },
   pressed: { opacity: 0.65 },
   actionsSafeArea: { backgroundColor: Market.surface, borderTopWidth: 1, borderTopColor: Market.line },
-  bottomActions: { width: "100%", maxWidth: 1080, alignSelf: "center", flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
+  bottomActions: { width: "100%", maxWidth: 1080, alignSelf: "center", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 8, paddingHorizontal: 16, paddingVertical: 10 },
 });

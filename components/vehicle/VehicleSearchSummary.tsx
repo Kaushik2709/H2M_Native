@@ -70,6 +70,6 @@ const styles = StyleSheet.create({
   panel: { padding: 12, marginBottom: 12, gap: 8, backgroundColor: Market.surface, borderRadius: 12, borderWidth: 1, borderColor: Market.line },
   title: { fontSize: 14, fontWeight: "800", color: Market.ink },
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  chip: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, color: Market.forest, backgroundColor: Market.light, fontSize: 13, fontWeight: "600" },
+  chip: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, color: Market.ink, backgroundColor: Market.light, fontSize: 13, fontWeight: "600" },
   count: { fontSize: 13, color: Market.muted },
 });

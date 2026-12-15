@@ -188,7 +188,7 @@ export default function LiveAuctionScreen() {
   if (loading) {
     return (
       <SafeAreaView className="flex-1 bg-slate-950 items-center justify-center">
-        <ActivityIndicator size="large" color="#60A5FA" />
+        <ActivityIndicator size="large" color="#92C2FC" />
         <Text className="mt-3 text-slate-300 font-semibold">
           Connecting to spotlight floor…
         </Text>
@@ -202,13 +202,13 @@ export default function LiveAuctionScreen() {
         contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
         showsVerticalScrollIndicator={false}
       >
-        <FadeInSlide index={0} className="flex-row items-center justify-between mb-5">
+        <FadeInSlide index={0} className="flex-row flex-wrap gap-2 items-center justify-between mb-5">
           <View>
-            <Text className="text-[11px] font-extrabold text-blue-400 tracking-widest uppercase">
-              GO AUCTION ENGINE
+            <Text className="text-[11px] font-extrabold text-market-primary-light tracking-widest uppercase">
+              LIVE AUCTION
             </Text>
             <Text className="text-2xl font-black text-white mt-0.5">
-              60s Spotlight Floor
+              60s spotlight
             </Text>
           </View>
           <View className="items-end">
@@ -233,8 +233,8 @@ export default function LiveAuctionScreen() {
         {/* Spotlight Card */}
         <FadeInSlide index={1}>
           <LinearGradient
-            colors={["#1E293B", "#0F172A"]}
-            className="rounded-3xl p-6 border border-slate-800 mb-4"
+            colors={["#1E293B", "#0F1729"]}
+            style={{ borderRadius: 24, padding: 20, borderWidth: 1, borderColor: "#1E293B", marginBottom: 16 }}
           >
             {state?.isRunning ? (
               <>
@@ -290,9 +290,9 @@ export default function LiveAuctionScreen() {
                     key={inc}
                     disabled={!state?.serverConnected || !state.isRunning || isPlacingBid}
                     onPress={() => void submitLiveBid(target)}
-                    className="bg-blue-600/20 border border-blue-500/40 rounded-xl min-h-[44px] justify-center px-3.5 py-2.5"
+                    className="bg-market-primary/20 border border-market-primary/40 rounded-xl min-h-[44px] justify-center px-3.5 py-2.5"
                   >
-                    <Text className="text-xs font-extrabold text-blue-300">
+                    <Text className="text-xs font-extrabold text-market-primary-light">
                       +₹{(inc / 1000).toFixed(0)}k ({formatINR(target)})
                     </Text>
                   </ScalePressable>

@@ -187,7 +187,7 @@ export default function AuctionScreen() {
   };
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F6F7F3]" edges={["left", "right"]}>
+    <SafeAreaView className="flex-1 bg-market-canvas" edges={["left", "right"]}>
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ width: "100%", maxWidth: 1040, alignSelf: "center", paddingBottom: 32 }}
@@ -213,7 +213,7 @@ export default function AuctionScreen() {
             <LinearGradient colors={[Market.hero, Market.green]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.roomContent}>
               <View style={styles.roomCopy}>
                 <View style={styles.roomStatus}>
-                  {liveState?.isRunning ? <PulseBeacon color={Market.lime} size={7} /> : null}
+                  {liveState?.isRunning ? <PulseBeacon color={Market.primaryLight} size={7} /> : null}
                   <Text style={styles.roomEyebrow}>{liveState?.isRunning ? "Live now" : "Spotlight bidding"}</Text>
                 </View>
                 <Text style={styles.roomTitle}>
@@ -225,7 +225,7 @@ export default function AuctionScreen() {
                     : "Join short, timed auctions."}
                 </Text>
               </View>
-              <Ionicons name="arrow-forward" aria-hidden allowFontScaling={false} size={22} color={Market.lime} />
+              <Ionicons name="arrow-forward" aria-hidden allowFontScaling={false} size={22} color={Market.primaryLight} />
             </LinearGradient>
           </NativePressable>
         </View>
@@ -298,7 +298,7 @@ export default function AuctionScreen() {
                     aria-pressed={active}
                     onPress={() => setVehicleTypeFilter(active ? "all" : vt)}
                     className={`px-3.5 py-2 min-h-[44px] justify-center rounded-full border ${
-                      active ? "bg-blue-600 border-blue-600" : "bg-white border-slate-200"
+                      active ? "bg-market-primary border-market-primary" : "bg-white border-slate-200"
                     }`}
                   >
                     <Text
@@ -443,7 +443,7 @@ const styles = StyleSheet.create({
   roomContent: { flexDirection: "row", minHeight: 96, alignItems: "center", gap: 12, padding: 14 },
   roomCopy: { flex: 1, minWidth: 0, gap: 3 },
   roomStatus: { flexDirection: "row", alignItems: "center", gap: 6 },
-  roomEyebrow: { color: Market.lime, fontSize: 12, fontWeight: "700" },
+  roomEyebrow: { color: Market.primaryLight, fontSize: 12, fontWeight: "700" },
   roomTitle: { color: Market.surface, fontSize: 18, fontWeight: "800" },
   roomDetails: { color: "#D3E3D8", fontSize: 13 },
 });

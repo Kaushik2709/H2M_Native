@@ -1,3 +1,4 @@
+import {Market} from "@/constants/marketplace";
 import React from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 
@@ -13,7 +14,7 @@ export const LoadingScreen = ({
   return (
     <View
       className={`flex-1 items-center justify-center px-6 ${
-        dark ? "bg-slate-950" : "bg-[#F6F7F3]"
+        dark ? "bg-slate-950" : "bg-market-canvas"
       }`}
     >
       <View
@@ -21,7 +22,7 @@ export const LoadingScreen = ({
           dark ? "bg-slate-900 border border-slate-800" : "bg-white border border-slate-100"
         }`}
       >
-        <ActivityIndicator size="large" color={dark ? "#60A5FA" : "#0F172A"} />
+        <ActivityIndicator size="large" color={Market.primary} />
       </View>
       <Text className={`text-lg font-extrabold ${dark ? "text-white" : "text-slate-900"}`}>
         {title}

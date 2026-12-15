@@ -1,3 +1,4 @@
+import {useRcTransfer} from "./RcTransfer";
 import React, { useEffect, useState } from "react";
 import {
   ActivityIndicator,
@@ -154,7 +155,7 @@ export const TestDriveModal: React.FC<{
             Available times (IST)
           </Text>
           {loadingSlots ? (
-            <ActivityIndicator size="small" color="#0F172A" style={{ marginVertical: 12 }} />
+            <ActivityIndicator size="small" color="#0F1729" style={{ marginVertical: 12 }} />
           ) : slotError ? (
             <View className="mb-4">
               <Text accessibilityRole="alert" className="text-sm text-red-800">{slotError}</Text>
@@ -174,7 +175,7 @@ export const TestDriveModal: React.FC<{
                     accessibilityState={{ selected: active }}
                     onPress={() => setSelectedTime(slot)}
                     className={`px-4 py-2 rounded-xl border ${
-                      active ? "bg-market-forest border-market-forest" : "bg-slate-50 border-market-line"
+                      active ? "bg-market-ink border-market-ink" : "bg-slate-50 border-market-line"
                     }`}
                   >
                     <Text className={`text-xs font-bold ${active ? "text-white" : "text-slate-700"}`}>
@@ -218,6 +219,7 @@ export const MakeOfferModal: React.FC<{
   onSuccess?: () => void;
 }> = ({ visible, vehicle, onClose, onSuccess }) => {
   const { showToast } = useToast();
+  const rc = useRcTransfer();
   const [offerAmount, setOfferAmount] = useState(
     String(Math.round((vehicle.price || 0) * 0.95))
   );
@@ -232,11 +234,12 @@ export const MakeOfferModal: React.FC<{
     }
     try {
       setSubmitting(true);
-      const res = await purchaseRequestService.createRequest({
+      const res = await rc.run(() => purchaseRequestService.createRequest({
+        rcTransfer: rc.checked || undefined,
         vehicleId: vehicle.id,
         offeredPrice: parsed,
         message: message.trim() || undefined,
-      });
+      }));
       if (res.success) {
         showToast("Offer sent", `Your offer of ${formatINR(parsed)} was sent.`, "success");
         onSuccess?.();
@@ -291,6 +294,8 @@ export const MakeOfferModal: React.FC<{
             className="bg-slate-50 border border-slate-200 rounded-2xl px-4 py-3 text-sm text-slate-900 mb-5"
           />
 
+          {rc.optIn}
+          {rc.terms}
           <Button
             title="Send Purchase Offer"
             leftIcon="pricetag-outline"

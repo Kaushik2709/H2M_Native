@@ -1,3 +1,4 @@
+import { Market } from "./marketplace";
 /**
  * H2M Theme Constants
  * Professional color palette and styling for production use
@@ -6,33 +7,8 @@
 // Brand Colors
 export const Colors = {
   // Primary brand colors
-  primary: {
-    50: '#EEF2FF',
-    100: '#E0E7FF',
-    200: '#C7D2FE',
-    300: '#A5B4FC',
-    400: '#818CF8',
-    500: '#6366F1', // Main primary
-    600: '#4F46E5',
-    700: '#4338CA',
-    800: '#3730A3',
-    900: '#312E81',
-  },
-
-  // Accent colors (for CTAs, highlights)
-  accent: {
-    50: '#ECFEFF',
-    100: '#CFFAFE',
-    200: '#A5F3FC',
-    300: '#67E8F9',
-    400: '#22D3EE',
-    500: '#06B6D4',
-    600: '#0891B2',
-    700: '#0E7490',
-    800: '#155E75',
-    900: '#164E63',
-  },
-
+  primary: { 50: Market.surface2, 100: Market.light, 200: Market.light, 300: Market.primaryLight, 400: Market.primaryLight, 500: Market.primary, 600: Market.primary, 700: Market.primaryStrong, 800: Market.accentInk, 900: Market.ink },
+  accent: { 50: Market.surface2, 100: Market.light, 200: Market.light, 300: Market.primaryLight, 400: Market.primaryLight, 500: Market.primary, 600: Market.primary, 700: Market.primaryStrong, 800: Market.accentInk, 900: Market.ink },
   // Success colors
   success: {
     50: '#ECFDF5',

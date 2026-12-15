@@ -60,7 +60,7 @@ function chatEvent(value: unknown): ChatEvent | undefined {
 }
 
 export function ChatRealtimeProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user,refreshUser } = useAuth();
   const accountId = user?.id;
   const accessToken = useSyncExternalStore(authService.subscribeToAccessToken, () => authService.getToken(), () => null);
   const [foreground, setForeground] = useState(() => !["inactive", "background"].includes(AppState.currentState || ""));
@@ -202,6 +202,7 @@ export function ChatRealtimeProvider({ children }: { children: ReactNode }) {
           else if (event.type === "dealer_handoff") {
             update({ type: "handoff", threadId: event.threadId });
           }
+          if(event.type==="dealer_verification") void refreshUser();
           listeners.current.forEach((listener) => listener(event));
         } catch {
           // Ignore malformed frames. Canonical reads recover missed messages.
@@ -228,7 +229,7 @@ export function ChatRealtimeProvider({ children }: { children: ReactNode }) {
       clearTimeout(watchdog);
       socket?.close();
     };
-  }, [accessToken, accountId, foreground, online, reconcileRead, refreshUnread, update]);
+  }, [accessToken, accountId, foreground, online, reconcileRead, refreshUnread, refreshUser, update]);
 
   return <ChatRealtimeContext.Provider value={{
     unread: snapshot.account === accountId ? snapshot.rows : emptyUnread, connectionEpoch, foreground, online,

@@ -18,7 +18,7 @@ export function FormSelect({ label, value, onChange, options, enabled = true }: 
       <Text className="mb-1.5 text-sm font-semibold text-market-ink">{label}</Text>
       <View className="rounded-xl border border-market-line bg-white overflow-hidden">
         <Picker accessibilityLabel={label} enabled={enabled} selectedValue={value} onValueChange={onChange}
-          style={{ minHeight: 48, width: "100%", color: "#172B23", backgroundColor: "#FFFFFF" }}>
+          style={{ minHeight: 48, width: "100%", color: "#0F1729", backgroundColor: "#FFFFFF" }}>
           {options.map((option) => typeof option === "string" ?
             <Picker.Item key={option} value={option} label={option.replaceAll("_", " ")} /> :
             <Picker.Item key={option.value} value={option.value} label={option.label} />)}
@@ -33,7 +33,7 @@ export function FormToggle({ label, value, onChange, disabled }: {
 }) {
   return <View className="flex-row justify-between items-center gap-3 py-1">
     <Text className="flex-1 text-sm font-semibold text-market-ink">{label}</Text>
-    <Switch accessibilityLabel={label} value={value} onValueChange={onChange} disabled={disabled} trackColor={{ true: "#235943" }} />
+    <Switch accessibilityLabel={label} value={value} onValueChange={onChange} disabled={disabled} trackColor={{ true: "#2463EB" }} />
   </View>;
 }
 

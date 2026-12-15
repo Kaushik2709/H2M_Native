@@ -1,3 +1,4 @@
+import {canSell,sellNavLabel} from "@/lib/closed-launch";
 import React, { useEffect, useState } from "react";
 import { useChatRealtime } from "@/contexts/ChatRealtimeContext";
 import { AppState, Keyboard, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -40,7 +41,7 @@ function MarketplaceTabBar({ state, emitter, navigateToTab, insets }: BottomTabB
         const tab = mainTabs[route.name];
         if (!tab) return null;
         const selected = index === state.index;
-        const color = selected ? Market.forest : Market.muted;
+        const color = selected ? Market.ink : Market.muted;
         return (
           <NativePressable
             key={route.key}
@@ -114,6 +115,7 @@ function MarketplaceHeader({ wide, unreadCount }: { wide: boolean; unreadCount: 
   const router = useRouter();
   const navigation = useNavigation();
   const pathname = usePathname();
+  const {user}=useAuth();
   const insets = useSafeAreaInsets();
   const { width, fontScale } = useWindowDimensions();
   const availableWidth = width - insets.left - insets.right;
@@ -121,23 +123,23 @@ function MarketplaceHeader({ wide, unreadCount }: { wide: boolean; unreadCount: 
 
   return (
     <View style={{ backgroundColor: Market.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Market.line, paddingTop: insets.top, paddingLeft: insets.left, paddingRight: insets.right }}>
-      <View style={[styles.header, { minHeight: wide ? 74 : 56, paddingHorizontal: wide ? 40 : 8 }, stacked && styles.stackedHeader]}>
+      <View style={[styles.header, { minHeight: wide ? 74 : 70, paddingHorizontal: wide ? 40 : 16 }, stacked && styles.stackedHeader]}>
         <View style={styles.headerIdentity}>
-          <NativePressable
+          {wide&&<NativePressable
             accessibilityRole="button"
             accessibilityLabel="Open navigation menu"
             onPress={() => navigation.dispatch({ type: "TOGGLE_DRAWER" })}
             style={({ pressed }) => [styles.headerButton, pressed && { backgroundColor: Market.light }]}
           >
             <Ionicons aria-hidden allowFontScaling={false} name="menu-outline" size={24} color={Market.ink} />
-          </NativePressable>
+          </NativePressable>}
           <Link href="/" asChild>
             <Pressable
               accessibilityRole="link"
               accessibilityLabel="Hand2Mart home"
               style={styles.brand}
             >
-              <Hand2MartWordmark size={wide ? 22 : 18} />
+              <Hand2MartWordmark size={22} />
             </Pressable>
           </Link>
         </View>
@@ -159,25 +161,33 @@ function MarketplaceHeader({ wide, unreadCount }: { wide: boolean; unreadCount: 
             })}
           </View>
         ) : null}
-        <View style={[styles.headerActions, !wide && styles.mobileHeaderActions, stacked && { alignSelf: "flex-end" }]}>
-          <HeaderIcon label="Messages" icon="chatbubble-ellipses-outline" badge={Object.keys(unread).length} active={pathname === "/chat"} onPress={() => router.navigate({ pathname: "/chat", params: { mode: "inbox" } })} />
-          <HeaderIcon label="Saved wishlist" icon="heart-outline" active={pathname === "/Favorites"} onPress={() => router.navigate("/Favorites")} />
-          <HeaderIcon label="Notifications" icon="notifications-outline" badge={unreadCount} active={pathname === "/Notifications"} onPress={() => router.navigate("/Notifications")} />
+        <View style={[styles.headerActions, stacked && { alignSelf: "flex-end" }]}>
           {wide ? (
+            <>
+              <HeaderIcon label="Messages" icon="chatbubble-ellipses-outline" badge={Object.keys(unread).length} active={pathname === "/chat"} onPress={() => router.navigate({ pathname: "/chat", params: { mode: "inbox" } })} />
+              <HeaderIcon label="Saved wishlist" icon="heart-outline" active={pathname === "/Favorites"} onPress={() => router.navigate("/Favorites")} />
+            </>
+          ) : (
+            <HeaderIcon label="Search vehicles" icon="search-outline" active={pathname === "/Cars"} onPress={() => router.navigate("/Cars")} />
+          )}
+          <HeaderIcon label="Notifications" icon="notifications-outline" badge={unreadCount} active={pathname === "/Notifications"} onPress={() => router.navigate("/Notifications")} />
+          {!wide ? (
+            <HeaderIcon label="Open navigation menu" icon="menu-outline" badge={Object.keys(unread).length} active={false} onPress={() => navigation.dispatch({ type: "TOGGLE_DRAWER" })} />
+          ) : (
             <>
               <HeaderIcon label="Profile" icon="person-circle-outline" active={pathname === "/Profile"} onPress={() => router.navigate("/Profile")} />
               <Link href="/Sell" asChild>
                 <Pressable
                   accessibilityRole="link"
                   accessibilityState={{ selected: pathname === "/Sell" }}
-                  style={{ minHeight: 44, borderRadius: 9, paddingHorizontal: 11, flexDirection: "row", alignItems: "center", gap: 6, marginLeft: 5, backgroundColor: Market.forest }}
+                  style={{ minHeight: 44, borderRadius: 25, paddingHorizontal: 11, flexDirection: "row", alignItems: "center", gap: 6, marginLeft: 5, backgroundColor: canSell(user)?Market.ink:"transparent" }}
                 >
-                  <Ionicons aria-hidden name="add" size={18} color={Market.lime} />
-                  <Text style={{ color: Market.surface, fontWeight: "700", fontSize: 13 }}>Sell a vehicle</Text>
+                  {canSell(user)&&<Ionicons aria-hidden name="add" size={18} color={Market.surface} />}
+                  <Text style={{ color: canSell(user)?Market.surface:Market.primary, fontWeight: "700", fontSize: 13 }}>{sellNavLabel(user)}</Text>
                 </Pressable>
               </Link>
             </>
-          ) : null}
+          )}
         </View>
       </View>
     </View>
@@ -246,10 +256,9 @@ const styles = StyleSheet.create({
   headerButton: { width: 44, height: 44, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 10 },
   brand: { minWidth: 0, flexShrink: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 },
   headerActions: { flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 2 },
-  mobileHeaderActions: { backgroundColor: Market.canvas, borderRadius: 12, paddingHorizontal: 2 },
   tabBar: { flexDirection: "row", backgroundColor: Market.surface, borderTopWidth: 1, borderTopColor: Market.line, paddingTop: 3 },
   tab: { flex: 1, minWidth: 0, minHeight: 51, paddingHorizontal: 1, paddingVertical: 2, alignItems: "center", justifyContent: "center", gap: 1 },
   tabIcon: { width: 40, height: 26, alignItems: "center", justifyContent: "center" },
-  tabIndicator: { ...StyleSheet.absoluteFill, backgroundColor: Market.forest, borderRadius: 8, overflow: "hidden" },
+  tabIndicator: { ...StyleSheet.absoluteFill, backgroundColor: Market.ink, borderRadius: 8, overflow: "hidden" },
   tabLabel: { fontSize: 11, lineHeight: 15, textAlign: "center" },
 });

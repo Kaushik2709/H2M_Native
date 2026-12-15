@@ -425,7 +425,7 @@ export function VehicleCatalogScreen({ vehicleType }: { vehicleType: "car" | "bi
 const styles = StyleSheet.create({
   filters: { borderWidth: 1, borderColor: Market.line, borderRadius: 16, gap: 10, backgroundColor: Market.surface },
   searchField: { minHeight: 50, flexDirection: "row", gap: 9, paddingLeft: 12, paddingRight: 4, alignItems: "center", borderRadius: 10, borderWidth: 1 },
-  searchButton: { width: 44, height: 44, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 8, backgroundColor: Market.forest },
+  searchButton: { width: 44, height: 44, flexShrink: 0, alignItems: "center", justifyContent: "center", borderRadius: 8, backgroundColor: Market.ink },
   clear: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   filterRow: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
   moreFilters: { flexGrow: 1, minHeight: 50, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, borderWidth: 1, borderColor: Market.line, borderRadius: 10 },

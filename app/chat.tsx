@@ -1,3 +1,7 @@
+import {SafeAreaView} from "react-native-safe-area-context";
+import {Ionicons} from "@expo/vector-icons";
+import {Hand2MartWordmark} from "@/components/ui/Hand2MartWordmark";
+import {Market} from "@/constants/marketplace";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
@@ -5,7 +9,6 @@ import { randomUUID } from "expo-crypto";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AssistantScreen } from "./(drawer)/(tabs)/Assistant";
 import { MessagesScreen } from "./(drawer)/(tabs)/Messages";
-import { AnimatedSegmentedControl } from "@/components/motion/MotionPrimitives";
 import { ProtectedWorkflow } from "@/components/seller/ProtectedWorkflow";
 import { ChatKeyboardView } from "@/components/chat/ChatKeyboardView";
 import { ChatWaitlist } from "@/components/chat/ChatQuickStart";
@@ -19,9 +22,6 @@ import { useChatRealtime } from "@/contexts/ChatRealtimeContext";
 import { formatRelativeTime } from "@/utils/formatters";
 
 type Tab = "chat" | "history" | "inbox";
-const tabs: { value: Tab; label: string }[] = [
-  { value: "chat", label: "Chat" }, { value: "history", label: "History" }, { value: "inbox", label: "Inbox" },
-];
 const filters = [
   { id: "all", label: "All" }, { id: "buy", label: "Buy" }, { id: "sell", label: "Sell" },
   { id: "deal", label: "Deals" }, { id: "other", label: "Other" },
@@ -35,9 +35,9 @@ export default function ChatWorkspace() {
     const value = params[key];
     if (typeof value === "string") query.set(key, value);
   }
-  return <ProtectedWorkflow next={query.size ? `/chat?${query}` : "/chat"}>
+  return <SafeAreaView style={{flex:1,backgroundColor:Market.surface}}><ProtectedWorkflow next={query.size ? `/chat?${query}` : "/chat"}>
     {user ? <SignedInChat key={user.id} userId={user.id} /> : null}
-  </ProtectedWorkflow>;
+  </ProtectedWorkflow></SafeAreaView>;
 }
 
 function SignedInChat({ userId }: { userId: string }) {
@@ -49,6 +49,7 @@ function SignedInChat({ userId }: { userId: string }) {
   const opener = (params.text || params.prefill || "").trim().slice(0, 12000);
   const validEntry = params.entry && /^[0-9a-f-]{36}$/i.test(params.entry) ? params.entry : undefined;
   const historyLink = params.mode === "history" || params.history === "1";
+  const assistantLink = params.mode === "assistant";
   const inboxLink = params.mode === "inbox" || params.inbox === "1";
   const [tab, setTab] = useState<Tab>(inboxLink ? "inbox" : historyLink ? "history" : "chat");
   const [thread, setThread] = useState<string | undefined>(params.thread);
@@ -61,7 +62,7 @@ function SignedInChat({ userId }: { userId: string }) {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
   const [creationError, setCreationError] = useState("");
-  const [hydrating, setHydrating] = useState(!(params.thread || params.text || params.prefill || params.listing || inboxLink || historyLink));
+  const [hydrating, setHydrating] = useState(!(params.thread || params.text || params.prefill || params.listing || inboxLink || historyLink || assistantLink));
   const [refresh, setRefresh] = useState(0);
   const [initialActions, setInitialActions] = useState<{ threadId: string; actions: AssistantAction[] }>();
   const creation = useRef(0);
@@ -88,7 +89,7 @@ function SignedInChat({ userId }: { userId: string }) {
   }, [focused, opener, params.thread, router, validEntry]);
 
   useEffect(() => {
-    if (params.thread || params.text || params.prefill || params.listing || inboxLink || historyLink) {
+    if (params.thread || params.text || params.prefill || params.listing || inboxLink || historyLink || assistantLink) {
       setHydrating(false);
       setTab(inboxLink ? "inbox" : historyLink ? "history" : "chat");
       if (inboxLink) setInboxThread(params.thread);
@@ -114,7 +115,7 @@ function SignedInChat({ userId }: { userId: string }) {
       }
     }).catch(() => {}).finally(() => { if (active) setHydrating(false); });
     return () => { active = false; };
-  }, [params.thread, params.text, params.prefill, params.listing, inboxLink, historyLink, remember, storageKey]);
+  }, [params.thread, params.text, params.prefill, params.listing, inboxLink, historyLink, assistantLink, remember, storageKey]);
 
   useEffect(() => {
     if (!needsHistory || !focused) return;
@@ -182,22 +183,50 @@ function SignedInChat({ userId }: { userId: string }) {
     return () => { creation.current += 1; };
   }, [focused, hydrating, thread, opener, params.thread, params.waitlist, tab, newChat]);
 
+  function selectTab(next: Tab) {
+    if (next === "chat" && latestAssistant.current) setThread(latestAssistant.current);
+    if (next === "inbox") {
+      setInboxThread(undefined);
+      router.setParams({
+        mode: "inbox",
+        inbox: undefined,
+        thread: undefined,
+        text: undefined,
+        prefill: undefined,
+        entry: undefined,
+        history: undefined,
+      });
+    } else if (next === "history") {
+      router.setParams({
+        mode: "history",
+        inbox: undefined,
+        history: undefined,
+        thread: undefined,
+        text: undefined,
+        prefill: undefined,
+        entry: undefined,
+      });
+    } else if (latestAssistant.current) openAssistant(latestAssistant.current);
+    else router.setParams({ mode: undefined, inbox: undefined, history: undefined, thread: undefined });
+    setTab(next);
+  }
+
   const historyView = (
     <ScrollView style={{ flex: 1 }} className="bg-white" contentContainerStyle={{ padding: 14, gap: 10 }}>
       <Text accessibilityRole="header" className="text-lg font-bold text-market-ink">Chat history</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 5 }}>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 5 }}>
         {filters.map(({ id, label }) => (
           <Button key={id} title={label} size="sm" variant={filter === id ? "primary" : "secondary"}
             accessibilityState={{ selected: filter === id }} onPress={() => setFilter(id)} />
         ))}
-      </ScrollView>
+      </View>
       {loading ? <Text className="text-market-muted">Loading conversations…</Text> : null}
       {error ? <><Text accessibilityRole="alert" className="text-red-800">{error}</Text><Button title="Retry history" size="sm" variant="secondary" onPress={() => setRefresh((value) => value + 1)} /></> : null}
       {!history.length && !loading && !error ? <Text className="text-market-muted">No conversations in this filter.</Text> : null}
       {history.map((item) => (
         <NativePressable key={item.id} accessibilityRole="button" accessibilityState={{ selected: item.id === thread }}
           onPress={() => openAssistant(item.id)}
-          style={({ pressed }) => ({ padding: 12, borderRadius: 10, backgroundColor: pressed || item.id === thread ? "#EDF3EA" : "#F6F7F3" })}>
+          style={({ pressed }) => ({ padding: 12, borderRadius: 10, backgroundColor: pressed || item.id === thread ? "#ECF2FD" : "#F7F7F2" })}>
           <Text numberOfLines={1} className="font-bold text-market-ink">{item.title || item.listingTitle || "Conversation"}</Text>
           {item.lastMessage?.text ? <Text numberOfLines={1} className="text-sm text-market-muted">{item.lastMessage.text.replace(/\*{1,2}([^*\n]+)\*{1,2}/g, "$1")}</Text> : null}
           {item.lastActivityAt ? <Text className="text-xs text-market-muted">{formatRelativeTime(item.lastActivityAt)}</Text> : null}
@@ -207,22 +236,61 @@ function SignedInChat({ userId }: { userId: string }) {
   );
 
   return (
-    <ChatKeyboardView style={{ backgroundColor: "#F6F7F3" }}>
-      <View className="p-3 border-b border-slate-200 bg-white gap-2">
-        <AnimatedSegmentedControl options={tabs} value={tab} onChange={(next) => {
-          if (next === "chat" && latestAssistant.current) setThread(latestAssistant.current);
-          if (next === "inbox") {
-            setInboxThread(undefined);
-            router.setParams({ mode: "inbox", inbox: undefined, thread: undefined, text: undefined, prefill: undefined, entry: undefined, history: undefined });
-          } else if (next === "history") {
-            router.setParams({ mode: "history", inbox: undefined, history: undefined, thread: undefined, text: undefined, prefill: undefined, entry: undefined });
-          } else if (latestAssistant.current) openAssistant(latestAssistant.current);
-          else router.setParams({ mode: undefined, inbox: undefined, history: undefined, thread: undefined });
-          setTab(next);
-        }} />
-        <View className="self-start"><Button title="New chat" size="sm" variant="secondary" leftIcon="add" loading={creating} onPress={() => void newChat(true)} /></View>
-        {creationError ? <Text accessibilityRole="alert" className="text-red-800">{creationError}</Text> : null}
+    <ChatKeyboardView style={{ backgroundColor: "#F7F7F2" }}>
+      <View className="border-b border-market-line bg-white px-2 py-1">
+        <View className="flex-row items-center">
+          <NativePressable
+            accessibilityRole="button"
+            accessibilityLabel="Home"
+            onPress={() => router.navigate("/")}
+            style={{ padding: 12 }}
+          >
+            <Ionicons name="home-outline" size={20} color={Market.ink} />
+          </NativePressable>
+          <NativePressable
+            accessibilityRole="button"
+            accessibilityLabel="Chat"
+            onPress={() => selectTab("chat")}
+            style={{ flex: 1, minHeight: 48, justifyContent: "center" }}
+          >
+            <Hand2MartWordmark size={17} />
+            <Text className="text-market-muted text-xs">
+              {tab === "chat" ? "Assistant" : tab === "inbox" ? "Direct chat" : "History"}
+            </Text>
+          </NativePressable>
+          {(["history", "inbox"] as const).map((item) => (
+            <NativePressable
+              key={item}
+              accessibilityRole="button"
+              accessibilityLabel={item === "history" ? "History" : "Inbox"}
+              accessibilityState={{ selected: item === tab }}
+              onPress={() => selectTab(item)}
+              style={{ padding: 12 }}
+            >
+              <Ionicons
+                name={item === "history" ? "time-outline" : "file-tray-outline"}
+                color={item === tab ? Market.primary : Market.ink}
+                size={21}
+              />
+            </NativePressable>
+          ))}
+          <NativePressable
+            accessibilityRole="button"
+            accessibilityLabel="New chat"
+            disabled={creating}
+            onPress={() => void newChat(true)}
+            style={{ padding: 11, borderRadius: 24, backgroundColor: Market.ink }}
+          >
+            <Ionicons name="add" color="white" size={22} />
+          </NativePressable>
+        </View>
+        {creationError ? (
+          <Text accessibilityRole="alert" className="text-red-800">
+            {creationError}
+          </Text>
+        ) : null}
       </View>
+
       {params.waitlist === "1" ? (
         <View className="bg-white p-4 gap-2">
           <Text accessibilityRole="header" className="font-bold text-market-ink">Selling waitlist</Text>

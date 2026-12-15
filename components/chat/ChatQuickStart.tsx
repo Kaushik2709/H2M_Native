@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import {useAuth} from "@/contexts/AuthContext";
+import {canSell} from "@/lib/closed-launch";
+import { useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import { Button } from "@/components/ui/Button";
-import { requestRoute } from "@/services/route-request";
+import {useWaitlist} from "@/hooks/useWaitlist";
 
 const filters = [
   { label: "Budget", choices: ["Under ₹5 L", "₹5–8 L", "₹8–12 L", "₹12 L+"] },
@@ -10,30 +12,8 @@ const filters = [
   { label: "Gearbox", choices: ["Manual", "Automatic"] },
 ];
 const budgetText = ["under 5 lakh", "between 5 and 8 lakh", "between 8 and 12 lakh", "above 12 lakh"];
-type Waitlist = { onList: boolean; email: string | null };
-
 export function ChatWaitlist({ disabled = false }: { disabled?: boolean }) {
-  const [waitlist, setWaitlist] = useState<Waitlist>();
-  const [joining, setJoining] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    void requestRoute<Waitlist>({ path: "/api/waitlist/me" }).then((result) => {
-      if (active && result.success) setWaitlist(result.data);
-    });
-    return () => { active = false; };
-  }, []);
-
-  const joinWaitlist = async () => {
-    setJoining(true);
-    setError("");
-    const result = await requestRoute<Waitlist>({ path: "/api/waitlist/me", method: "POST" });
-    if (result.success) setWaitlist(result.data);
-    else setError(result.error || "Could not join the waitlist.");
-    setJoining(false);
-  };
-
+  const {status:waitlist,joining,join:joinWaitlist,error}=useWaitlist();
   return (
     <View className="gap-2">
       <Button title={waitlist?.onList ? "On the selling waitlist" : "Join the selling waitlist"} size="sm" variant="secondary"
@@ -47,6 +27,7 @@ export function ChatWaitlist({ disabled = false }: { disabled?: boolean }) {
 export function ChatQuickStart({ disabled, onSend }: {
   disabled: boolean; onSend: (text: string) => void;
 }) {
+  const {user}=useAuth();
   const [buying, setBuying] = useState(false);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [city, setCity] = useState("");
@@ -64,8 +45,8 @@ export function ChatQuickStart({ disabled, onSend }: {
       <View className="flex-row flex-wrap gap-2">
         <Button title="Buy a car" size="sm" leftIcon="search-outline" variant={buying ? "primary" : "secondary"}
           accessibilityState={{ expanded: buying }} disabled={disabled} onPress={() => setBuying(!buying)} />
-        <Button title="List my 2020 i20" size="sm" variant="secondary" disabled={disabled}
-          onPress={() => onSend("I want to sell my 2020 Hyundai i20 Asta, 42,000 km, ₹6.5 lakh, in Pune.")} />
+        {canSell(user)?<Button title="List my 2020 i20" size="sm" variant="secondary" disabled={disabled}
+          onPress={() => onSend("I want to sell my 2020 Hyundai i20 Asta, 42,000 km, ₹6.5 lakh, in Pune.")} />:<ChatWaitlist disabled={disabled}/>}
       </View>
       {buying ? filters.map(({ label, choices: options }) => (
         <View key={label} className="gap-1">
@@ -81,8 +62,8 @@ export function ChatQuickStart({ disabled, onSend }: {
       {buying ? (
         <View className="gap-2">
           <TextInput accessibilityLabel="Search city" placeholder="City (optional)" value={city} onChangeText={setCity} maxLength={80}
-            className="rounded-xl border border-market-line p-3 text-market-ink" placeholderTextColor="#52645B" />
-          <Button title="Find cars" size="sm" disabled={disabled || (!Object.values(choices).some(Boolean) && !city.trim())} onPress={search} />
+            className="rounded-xl border border-market-line p-3 text-market-ink" placeholderTextColor="#5E6678" />
+          <Button title="Find cars" variant="glow" leftIcon="sparkles" size="sm" disabled={disabled || (!Object.values(choices).some(Boolean) && !city.trim())} onPress={search} />
         </View>
       ) : null}
     </View>

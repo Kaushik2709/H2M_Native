@@ -1,27 +1,8 @@
 import { requestRoute } from "./route-request";
 
-type InspectionStatus = "requested" | "confirmed" | "completed" | "cancelled" | "no_show";
-export type Inspection = {
-  id: string;
-  status: InspectionStatus;
-  date: string;
-  time: string;
-  price: number;
-  paymentStatus: "unpaid" | "paid" | "waived";
-  reportUrl?: string | null;
-  provider?: { name: string } | null;
-  vehicle?: { id: string; title: string } | null;
-  dealer?: { dealershipName: string } | null;
-  buyer?: { name?: string; firstName?: string } | null;
-};
-export type InspectionProviderOption = {
-  id: string;
-  name: string;
-  terms: string;
-  price: number;
-  areas?: string | null;
-  slots: { date: string; times: string[] }[];
-};
+import type {Inspection,InspectionStatus,InspectionProviderOption} from "@/lib/inspections";
+export type {Inspection,InspectionProviderOption};
+
 export type InspectionProvider = {
   id: string;
   name: string;

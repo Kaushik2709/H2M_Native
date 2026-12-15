@@ -1,3 +1,6 @@
+import {Bubble} from "@/components/chat/MessageContent";
+import {DealerAssistantCard} from "@/components/chat/DealerAssistantCard";
+import {pendingDocumentRequests,latestRequestId,assistantCardShown} from "@/lib/dealer-assistant";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Redirect, useIsFocused, useLocalSearchParams, useRouter } from "expo-router";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -21,11 +24,11 @@ import { assistantService } from "@/services/assistant.service";
 import { useChatRealtime } from "@/contexts/ChatRealtimeContext";
 import type { ChatAttachment } from "@/services/chat-attachments.service";
 import { chatService } from "@/services/chat.service";
-import type { ChatDocumentKind, ChatListingDocument, ChatMessage, ChatThread } from "@/types";
-import { documentLabels, flagWarning, isDirectChat, mergeChatMessages, pendingDocuments, senderOf } from "@/utils/chat";
+import type { ChatDocumentKind, ChatListingDocument, ChatThread } from "@/types";
+import { flagWarning, isDirectChat, mergeChatMessages, senderOf } from "@/utils/chat";
 import { formatRelativeTime } from "@/utils/formatters";
 
-type DirectTurn = { id: string; text: string; attachment?: ChatAttachment };
+type DirectTurn = { id: string; text: string; attachment?: ChatAttachment;documentId?:string;kind?:ChatDocumentKind };
 
 export default function MessagesEntry() {
   const { threadId } = useLocalSearchParams<{ threadId?: string }>();
@@ -204,7 +207,7 @@ export function MessagesScreen({ workspaceThread, embedded, onBack, onThread, on
     let active = true;
     const account = user.id;
     void AsyncStorage.multiGet([`direct-chat:draft:${account}:${selectedId}`, `direct-chat:retry:${account}:${selectedId}`,
-      `direct-chat:document-dismissed:${account}:${selectedId}`]).then((values) => {
+      `h2m-chat:${account}:assistant-dismissed:${selectedId}`]).then((values) => {
       if (!active) return;
       const [draft, pending, dismissed] = values.map((entry) => entry[1]);
       if (draft && !draftEditing.current) setDraft(draft);
@@ -235,11 +238,13 @@ export function MessagesScreen({ workspaceThread, embedded, onBack, onThread, on
     }).catch(() => {});
   }, [retained, selectedId, thread, user?.id]);
 
-  const send = async (retry?: DirectTurn, existingDocument?: ChatListingDocument) => {
+  const send = async (retry?: DirectTurn, existingDocument?: ChatListingDocument,requestedKind?:ChatDocumentKind) => {
     const text = retry?.text ?? (existingDocument ? "" : draft.trim());
     const file = retry || existingDocument ? undefined : attachment.file;
-    const attached = retry?.attachment ?? (existingDocument ? { media_url: existingDocument.url, type: "document" } : undefined);
-    if (!selectedId || !thread || (!text && !file && !attached) || !online || returnPending || sendLock.current || attachment.picking) return;
+    const attached=retry?.attachment;
+    const documentId=retry?.documentId??existingDocument?.id;
+    const kind=retry?retry.kind:documentId?requestedKind:file?documentKind:undefined;
+    if (!selectedId || !thread || (!text && !file && !attached && !documentId) || !online || returnPending || sendLock.current || attachment.picking) return;
     const identity = authService.getIdentityVersion();
     const current = () => selectedRef.current === selectedId && identity === authService.getIdentityVersion();
     sendLock.current = true;
@@ -248,8 +253,8 @@ export function MessagesScreen({ workspaceThread, embedded, onBack, onThread, on
     try {
       const uploaded = attached ?? (file ? await attachment.upload(file, Boolean(documentKind)) : undefined);
       if (!current()) return;
-      const same = retained?.text === text && retained.attachment?.media_url === uploaded?.media_url;
-      const turn = retry ?? { id: same ? retained!.id : randomUUID(), text, attachment: uploaded };
+      const same = retained?.text === text && retained.documentId===documentId && retained.kind===kind && retained.attachment?.media_url === uploaded?.media_url;
+      const turn = retry ?? { id: same ? retained!.id : randomUUID(), text, attachment: uploaded,documentId,kind };
       await AsyncStorage.setItem(retryStorageKey(selectedId), JSON.stringify(turn));
       if (!current()) return;
       setRetained(turn);
@@ -265,7 +270,8 @@ export function MessagesScreen({ workspaceThread, embedded, onBack, onThread, on
         }
         setThread((old) => old && { ...old, agentActive: false });
       }
-      const result = await chatService.sendDirectMessage(selectedId, text, turn.id, uploaded);
+      const result = documentId?await chatService.shareDocument(selectedId,documentId,turn.id,kind)
+        :await chatService.sendDirectMessage(selectedId, text, turn.id, uploaded,kind);
       if (!current()) return;
       if (!result.success) {
         await loadThread(selectedId);
@@ -280,8 +286,7 @@ export function MessagesScreen({ workspaceThread, embedded, onBack, onThread, on
       setRetained(undefined);
       void AsyncStorage.removeItem(retryStorageKey(selectedId)).catch(() => {});
       if (!existingDocument && draft.trim() === text) saveDraft("");
-      if (file || (retry && attachment.file)) attachment.clear();
-      setDocumentKind(undefined);
+      if(file){attachment.clear();setDocumentKind(undefined);}
     } catch (failure) {
       if (current()) setError(failure instanceof Error ? failure.message : "Could not send the attachment.");
     } finally {
@@ -295,24 +300,35 @@ export function MessagesScreen({ workspaceThread, embedded, onBack, onThread, on
   };
 
   const inboxRows = [...threads].sort((a, b) => Date.parse(b.lastMessage?.at || b.lastActivityAt || "") - Date.parse(a.lastMessage?.at || a.lastActivityAt || ""));
-  const requests = thread?.counterpartyRole === "buyer" ? pendingDocuments(thread.messages ?? []) : [];
-  const lastRequest = thread?.messages?.findLast((message) => requests.some(([, id]) => id === message.id));
-  const dismissedIndex = thread?.messages?.findIndex((message) => message.id === dismissedRequest) ?? -1;
-  const showDocuments = Boolean(lastRequest && (thread?.messages?.findIndex((message) => message.id === lastRequest.id) ?? -1) > dismissedIndex);
+  const requests = thread?.counterpartyRole === "buyer" ? pendingDocumentRequests(thread.messages ?? []) : [];
+  const showDocuments = assistantCardShown(requests, thread?.messages ?? [], dismissedRequest);
+  const askAgent = async () => {
+    if (!thread || sending) return;
+    if (onReturnToAgent) return onReturnToAgent();
+    setSending(true);
+    const response = await assistantService.resumeAgent(thread.id);
+    if (selectedRef.current !== thread.id) return;
+    setSending(false);
+    if (response.success && response.data?.id)
+      router.push({ pathname: "/chat", params: { thread: response.data.id } });
+    else setError(response.error || "Could not open the assistant.");
+  };
 
   if (!isAuthenticated) {
     return <AuthPromptCard title="Your conversations" subtitle="Sign in to reply to buyers or pick up your conversation with a dealer." />;
   }
 
   return (
-    <ChatKeyboardView embedded={embedded} style={{ backgroundColor: "#F6F7F3" }}>
+    <ChatKeyboardView embedded={embedded} style={{ backgroundColor: "#F7F7F2" }}>
       {selectedId ? (
         <View className="w-full max-w-[760px] self-center px-4 pb-2 bg-white border-b border-slate-200">
           {!conversationOnly ? <View className="self-start">
             <Button title="Back to messages" variant="ghost" leftIcon="arrow-back" onPress={() => { if (onBack) onBack(); else router.setParams({ threadId: undefined }); selectThread(null); void loadInbox(); }} />
           </View> : null}
-          <Text accessibilityRole="header" className="text-slate-950 text-lg font-extrabold">{thread?.counterpartyName || "Conversation"}</Text>
-          <Text className="text-market-muted">Direct conversation{thread?.listingTitle ? ` · ${thread.listingTitle}` : ""}</Text>
+          <View className="flex-row items-center">
+          <Text accessibilityRole="header" className="text-market-ink flex-1 text-lg font-extrabold">{thread?.counterpartyName || "Conversation"}</Text>
+          {thread&&thread.counterpartyRole!=="buyer"&&<Button title="Ask the agent" leftIcon="sparkles" variant="ghost" size="sm" disabled={sending||!online} loading={returnPending} onPress={askAgent}/>}</View>
+          {thread?.listingTitle?<Text className="text-market-muted">{thread.listingTitle}</Text>:null}
         </View>
       ) : null}
       <ScrollView style={{ flex: 1, minHeight: 0 }} ref={chatScroll.ref} onLayout={chatScroll.onViewportLayout} onContentSizeChange={chatScroll.onContentSizeChange} onScroll={chatScroll.onScroll} scrollEventThrottle={16} keyboardShouldPersistTaps="handled"
@@ -330,9 +346,6 @@ export function MessagesScreen({ workspaceThread, embedded, onBack, onThread, on
             <Button title="Assistant" variant="ghost" onPress={() => router.navigate("/(drawer)/(tabs)/Assistant")} />
           </View>
         ) : null}
-        {thread && onReturnToAgent ? <View className="self-start mb-3">
-          <Button title="Return to agent" variant="ghost" size="sm" disabled={sending || !online} loading={returnPending} onPress={onReturnToAgent} />
-        </View> : null}
         {returnError ? <Text accessibilityRole="alert" className="rounded-xl bg-red-50 p-3 text-red-800">{returnError}</Text> : null}
         {!online ? <Text accessibilityRole="alert" className="rounded-xl bg-amber-50 p-3 text-amber-950">You’re offline. Your draft is saved.</Text> : null}
         {loading && !thread ? <Text accessibilityLiveRegion="polite" className="text-sm text-slate-600 mb-3">Loading messages…</Text> : null}
@@ -350,16 +363,19 @@ export function MessagesScreen({ workspaceThread, embedded, onBack, onThread, on
           const sender = senderOf(message);
           const warning = sender === "counterparty" && thread.counterpartyRole === "dealer" ? flagWarning(message.flags) : undefined;
           return (
-            <View key={message.id} className={`max-w-[85%] rounded-2xl px-4 py-3 mb-2 gap-2 ${sender === "self" ? "self-end bg-blue-700" : "self-start bg-white border border-slate-200"}`}>
+            <View key={message.id} className="mb-3 gap-1">
+              {sender==="counterparty"&&<Text className="text-xs text-market-muted"><Ionicons name={thread.counterpartyRole==="dealer"?"storefront-outline":"person-outline"} color="#168840"/> {thread.counterpartyRole==="dealer"?"Dealer":"Buyer"} · {thread.counterpartyName}</Text>}
+              <Bubble sender={sender}>
               {message.text ? (sender === "agent" ? <AssistantReply text={message.text} /> : <Text className={sender === "self" ? "text-white" : "text-slate-800"}>{message.text}</Text>) : null}
-              {message.media_url ? <ChatDocument url={message.media_url} type={message.type} label={message.shared_document?.label ? `Open ${message.shared_document.label}` : undefined} /> : null}
+              {message.media_url ? <ChatDocument incoming={sender!=="self"} url={message.media_url} type={message.type} label={message.shared_document?.label ? `Open ${message.shared_document.label}` : undefined} /> : null}
+              </Bubble>
               {warning ? <Text className="rounded-lg bg-amber-50 p-2 text-amber-900 text-xs">{warning}</Text> : null}
-              <Text className={sender === "self" ? "text-blue-100 text-xs" : "text-slate-500 text-xs"}>{formatRelativeTime(message.timestamp)}</Text>
+              <Text className={sender === "self" ? "self-end text-market-muted text-xs" : "text-market-muted text-xs"}>{formatRelativeTime(message.timestamp)}</Text>
             </View>
           );
         }) : inboxRows.map((entry) => (
           <Pressable key={entry.id} accessibilityRole="button" onPress={() => { selectThread(entry.id); onThread?.(entry.id); }} className="flex-row items-center gap-3 bg-white border border-slate-200 p-4 rounded-2xl mb-2">
-            <Ionicons name="chatbubble-ellipses-outline" size={23} color="#1D4ED8" />
+            <Ionicons name="chatbubble-ellipses-outline" size={23} color="#1B48C5" />
             <View className="flex-1">
               <Text className="font-extrabold text-slate-900">{entry.counterpartyName || entry.title || "Conversation"}</Text>
               <Text numberOfLines={1} className="text-slate-600 mt-1">{entry.lastMessage?.text || entry.title || "Open conversation"}</Text>
@@ -373,42 +389,30 @@ export function MessagesScreen({ workspaceThread, embedded, onBack, onThread, on
         {!selectedId && !loading && !error && !threads.length ? (
           <EmptyState icon="chatbubbles-outline" title="No conversations yet" description="Messages about vehicle listings appear here." />
         ) : null}
-        {showDocuments ? <View className="rounded-2xl bg-white border border-market-line p-4 gap-2">
-          <Text className="font-bold text-market-ink">Documents requested by the buyer</Text>
-          {requests.map(([kind]) => (
-            <View key={kind} className="gap-2">
-              <Text className="text-sm font-semibold text-market-ink">{documentLabels[kind]}</Text>
-              <View className="flex-row flex-wrap gap-2">
-                {(thread?.listingDocuments ?? []).filter((doc) => kind === "papers" || (kind === "rc" ? doc.kind === "rc" : doc.kind === "supporting")).map((doc) => (
-                  <Button key={doc.id} title={`Share ${doc.label}`} variant="secondary" size="sm" disabled={sending} onPress={() => void send(undefined, doc)} />
-                ))}
-                <Button title={`Upload ${documentLabels[kind]}`} size="sm" disabled={sending || attachment.picking}
-                  onPress={() => void pickDocument(kind)} />
-              </View>
-            </View>
-          ))}
-          <Button title="Not now" variant="ghost" size="sm" onPress={() => {
-            if (!lastRequest || !selectedId) return;
-            setDismissedRequest(lastRequest.id);
-            if (user?.id) void AsyncStorage.setItem(`direct-chat:document-dismissed:${user.id}:${selectedId}`, lastRequest.id).catch(() => {});
-          }} />
-        </View> : null}
       </ScrollView>
       {chatScroll.awayFromLatest && selectedId && thread ? (
         <View className="self-end px-4 py-1">
           <Button title="Latest messages" size="sm" variant="secondary" rightIcon="arrow-down" onPress={chatScroll.jumpToLatest} />
         </View>
       ) : null}
+      {showDocuments&&thread&&<DealerAssistantCard thread={thread} requests={requests} disabled={sending||attachment.picking||!online} share={(doc,kind)=>void send(undefined,doc,kind)} upload={kind=>void pickDocument(kind)} dismiss={()=>{
+        const id=latestRequestId(requests);
+        if(!id||!user?.id)return;
+        setDismissedRequest(id);
+        void AsyncStorage.setItem(`h2m-chat:${user.id}:assistant-dismissed:${thread.id}`,id).catch(()=>{});
+      }}/>}
       {thread ? (
         <View className="w-full max-w-[760px] self-center gap-2 p-4 border-t border-slate-200 bg-white">
+          <View className="flex-row items-center gap-1 flex-wrap">
           <ChatAttachmentPicker label="Attach photo" fileName={attachment.files.length > 1 ? `${attachment.files.length} attachments` : attachment.file?.name} error={attachment.error} disabled={sending || returnPending || !online} picking={attachment.picking}
             onPick={() => void pickDocument()} onRemove={() => { attachment.clear(); setDocumentKind(undefined); }} />
           {attachment.file && documentKind ? <Text className="text-sm text-market-muted">Private document</Text> : null}
-          <View className="self-start"><Button title="Attach private document" size="sm" variant="ghost"
+          <View className="self-start"><Button title="Private document" leftIcon="document-attach-outline" size="sm" variant="ghost"
             disabled={sending || returnPending || !online || attachment.picking} onPress={() => void pickDocument("papers")} /></View>
+          </View>
           {retained ? <Button title="Retry last message" size="sm" variant="secondary" disabled={sending || returnPending || !online} onPress={() => void send(retained)} /> : null}
           <View className="flex-row gap-2">
-            <TextInput editable={!sending && !returnPending} accessibilityLabel="Message" value={draft} multiline style={{ minHeight: 46, maxHeight: 120, paddingVertical: 8 }} onChangeText={saveDraft} maxLength={4000} placeholder="Write a message" placeholderTextColor="#52615A" className="flex-1 min-w-0 bg-slate-50 rounded-xl border border-slate-200 px-4 text-slate-900" />
+            <TextInput editable={!sending && !returnPending} accessibilityLabel="Message" value={draft} multiline style={{ minHeight: 46, maxHeight: 120, paddingVertical: 8 }} onChangeText={saveDraft} maxLength={4000} placeholder="Write a message" placeholderTextColor="#5E6678" className="flex-1 min-w-0 bg-slate-50 rounded-3xl border border-market-line px-4 text-slate-900" />
             <Button title="Send" loading={sending} disabled={!online || returnPending || attachment.picking || (!draft.trim() && !attachment.file)} onPress={() => void send()} />
           </View>
         </View>

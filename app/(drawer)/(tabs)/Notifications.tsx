@@ -164,7 +164,7 @@ export default function NotificationsScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F6F7F3]" edges={["left", "right"]}>
+    <SafeAreaView className="flex-1 bg-market-canvas" edges={["left", "right"]}>
       <View className="w-full max-w-[800px] self-center px-4 pt-4 pb-3">
         <View className="flex-row items-center justify-between mb-3">
           <View>
@@ -225,7 +225,7 @@ export default function NotificationsScreen() {
               >
                 <View className="flex-row items-start gap-3">
                   <View className={`w-11 h-11 rounded-xl items-center justify-center ${item.isRead ? "bg-slate-100" : "bg-market-light"}`}>
-                    <Ionicons aria-hidden name={iconForType(item.type)} size={20} color={item.isRead ? "#64748B" : "#235943"} />
+                    <Ionicons aria-hidden name={iconForType(item.type)} size={20} color={item.isRead ? "#64748B" : "#2463EB"} />
                   </View>
                   <View className="flex-1">
                     <View className="flex-row flex-wrap items-center justify-between gap-2">
@@ -244,7 +244,7 @@ export default function NotificationsScreen() {
                 onPress={() => void handleDelete(item.id)}
                 className="absolute bottom-1 right-1 w-11 h-11 rounded-xl items-center justify-center"
               >
-                <Ionicons aria-hidden name="trash-outline" size={18} color="#52645B" />
+                <Ionicons aria-hidden name="trash-outline" size={18} color="#5E6678" />
               </Pressable>
             </View>
           </FadeInSlide>

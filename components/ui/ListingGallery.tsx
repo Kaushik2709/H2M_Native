@@ -45,7 +45,7 @@ export function ListingGallery({ images, width, children }: GalleryProps) {
                 style={{ width, height, backgroundColor: Market.hero }} />
             ))}
           </ScrollView>
-          <LinearGradient colors={["#112B2177", "transparent"]} pointerEvents="none"
+          <LinearGradient colors={["#0F172977", "transparent"]} pointerEvents="none"
             style={{ position: "absolute", top: 0, left: 0, right: 0, height: 86 }} />
           {gallery.length > 1 ? (
             <>
@@ -70,7 +70,7 @@ export function ListingGallery({ images, width, children }: GalleryProps) {
                   );
                 })}
               </View>
-              <View pointerEvents="none" style={{ position: "absolute", top: height - 34, alignSelf: "center", backgroundColor: "#112B21DB", paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12 }}>
+              <View pointerEvents="none" style={{ position: "absolute", top: height - 34, alignSelf: "center", backgroundColor: "#0F1729DB", paddingHorizontal: 12, paddingVertical: 5, borderRadius: 12 }}>
                 <Text accessibilityLiveRegion="polite" style={{ fontSize: 12, color: Market.surface, fontWeight: "700" }}>
                   Photo {current + 1} of {gallery.length}
                 </Text>

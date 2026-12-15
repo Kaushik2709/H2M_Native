@@ -14,7 +14,7 @@ import { privateDocumentPath } from "@/utils/listing";
 
 const unavailable = "Document unavailable. Check your access or retry.";
 
-export function ChatDocument({ url, type, label: customLabel }: { url: string; type?: string; label?: string }) {
+export function ChatDocument({ url, type, label: customLabel, incoming }: { incoming?:boolean;url: string; type?: string; label?: string }) {
   const [preview, setPreview] = useState<string>();
   const [previewError, setPreviewError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -115,7 +115,7 @@ export function ChatDocument({ url, type, label: customLabel }: { url: string; t
       <NativePressable accessibilityRole="button" accessibilityLabel={label} onPress={() => void open()}>
         <ListingPhoto uri={address.href} contentFit="contain" style={{ width: 180, maxWidth: "100%", height: 120, borderRadius: 10 }} />
       </NativePressable>
-    ) : <Button title={customLabel || label} size="sm" variant="secondary" loading={busy} onPress={() => void open()} />}
+    ) : <Button title={customLabel || label} size="sm" variant={incoming?"soft":"outline"} loading={busy} onPress={() => void open()} />}
     {error ? <Text accessibilityRole="alert" className="text-red-800 bg-red-50 rounded-lg p-2">{error}</Text> : null}
     {preview ? <Modal visible onRequestClose={closePreview} animationType="fade">
       <SafeAreaView className="flex-1 bg-slate-950 p-4">

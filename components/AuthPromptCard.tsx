@@ -1,3 +1,4 @@
+import {pickPolicies,DEALER_POLICIES,SIGN_IN_POLICIES} from "@/lib/policies";
 import React, { useEffect, useState } from "react";
 import { Platform, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import * as Location from "expo-location";
@@ -9,7 +10,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/Button";
 import { NativePressable } from "@/components/ui/NativePressable";
-import { AnimatedSegmentedControl, FadeInSlide, ScalePressable } from "@/components/motion/MotionPrimitives";
+import { AnimatedSegmentedControl, FadeInSlide } from "@/components/motion/MotionPrimitives";
 import { useToast } from "@/components/ui/ToastBanner";
 import { Market } from "@/constants/marketplace";
 import { PolicyAgreement } from "@/components/PolicyAgreement";
@@ -49,6 +50,7 @@ export const AuthPromptCard: React.FC<{
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [dealerLoading, setDealerLoading] = useState(false);
   const [dealerDetails, setDealerDetails] = useState({ lastName: "", phone: "", gstNumber: "", licenseNumber: "", description: "" });
+  const [attempt,setAttempt]=useState(0);
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [loadingPolicies, setLoadingPolicies] = useState(true);
   const [agreed, setAgreed] = useState(false);
@@ -61,16 +63,25 @@ export const AuthPromptCard: React.FC<{
       setLoadingPolicies(false);
     });
     return () => { active = false; };
-  }, []);
+  }, [attempt]);
 
+  const reloadPolicies = () => {
+    setAgreed(false);
+    setLoadingPolicies(true);
+    setPolicies([]);
+    setAttempt((v) => v + 1);
+  };
   const buyerMode = accountType === "buyer";
-  const visiblePolicies = policies.filter(({ id }) => !buyerMode || id !== "dealer_terms");
-  const policyRequired = visiblePolicies.length > 0;
-
-  useEffect(() => { setAgreed(false); }, [accountType, register, policies]);
+  const visiblePolicies = pickPolicies(policies, buyerMode ? SIGN_IN_POLICIES : DEALER_POLICIES);
+  const complete = visiblePolicies.length > 0;
+  const agreement = complete ? (
+    <PolicyAgreement google={buyerMode} documents={visiblePolicies} checked={agreed} onChange={setAgreed} />
+  ) : (
+    <Button title="Retry loading policies" variant="ghost" loading={loadingPolicies} onPress={reloadPolicies} />
+  );
 
   const handleGoogle = async () => {
-    if (loadingPolicies || (policyRequired && !agreed)) return;
+    if (loadingPolicies || !complete || !agreed) return;
     try {
       setGoogleError("");
       setGoogleLoading(true);
@@ -110,7 +121,7 @@ export const AuthPromptCard: React.FC<{
   };
 
   const handleDealerLogin = async () => {
-    if (register && (loadingPolicies || (policyRequired && !agreed))) return;
+    if (register && (loadingPolicies || !complete || !agreed)) return;
     if (!email.trim() || !password) {
       showToast("Missing details", "Enter dealer email and password.", "warning");
       return;
@@ -128,13 +139,14 @@ export const AuthPromptCard: React.FC<{
       const res = register
         ? await dealerRegister({
             ...Object.fromEntries(Object.entries(dealerDetails).map(([key, value]) => [key, value.trim() || undefined])),
-            acceptedPolicies: policyRequired ? policyVersions(visiblePolicies) : undefined,
+            acceptedPolicies: policyVersions(visiblePolicies),
             firstName: firstName.trim(), dealershipName: dealershipName.trim(), businessAddress: { city: city.trim(), state: state.trim(), street: address.street.trim() || undefined, pincode: address.pincode.trim() || undefined, ...position }, languages: address.languages.trim() ? address.languages.split(",").map((language) => language.trim()).filter(Boolean) : undefined, email: email.trim(), password, referralCode: referralCode.trim() || undefined })
         : await dealerLogin(email, password);
       if (res.success) {
         if (!next && res.data?.user?.userType === "admin") router.replace("/admin");
         showToast(register ? "Dealer account created" : "Welcome back", undefined, "success");
       } else {
+        if(res.code==="policy_version_changed")reloadPolicies();
         showToast(register ? "Could not create account" : "Login failed", res.error || "Check your details and try again.", "error");
       }
     } finally {
@@ -144,7 +156,7 @@ export const AuthPromptCard: React.FC<{
 
   return (
     <ScrollView
-      className="flex-1 bg-[#F6F7F3]"
+      className="flex-1 bg-market-canvas"
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       contentContainerClassName={mobile ? "w-full max-w-[550px] self-center px-4 py-4" : "grow justify-center w-full max-w-[550px] self-center px-5 py-6"}
@@ -155,7 +167,7 @@ export const AuthPromptCard: React.FC<{
           style={mobile ? undefined : Shadows.lg}
         >
           <LinearGradient
-            colors={["#112B21", "#235943"]}
+            colors={["#0F1729", "#2463EB"]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={{
@@ -179,6 +191,7 @@ export const AuthPromptCard: React.FC<{
           <View className="mt-5">
             <AnimatedSegmentedControl value={accountType} onChange={(type) => {
               setPasswordVisible(false);
+              setAgreed(false);
               setAccountType(type);
             }} options={[
               { value: "buyer", label: "Buyer" },
@@ -188,17 +201,8 @@ export const AuthPromptCard: React.FC<{
           {accountType === "buyer" ? (
             <>
               <Text className="text-sm text-slate-600 mt-4">Sign in with Google to browse, book and message sellers.</Text>
-              <PolicyAgreement documents={visiblePolicies} checked={agreed} onChange={setAgreed} />
-              <ScalePressable
-                accessibilityLabel="Continue with Google"
-                onPress={handleGoogle}
-                disabled={googleLoading || loadingPolicies || (policyRequired && !agreed)}
-                className="mt-4 bg-market-forest rounded-2xl py-4 px-5 flex-row items-center justify-center gap-3"
-                style={Shadows.md}
-              >
-                <Ionicons name="logo-google" size={18} color="#FFFFFF" />
-                <Text className="text-white font-bold text-sm tracking-wide">{googleLoading ? "Connecting…" : "Continue with Google"}</Text>
-              </ScalePressable>
+              {agreement}
+              <Button title="Continue with Google" leftIcon="logo-google" variant="dark" loading={googleLoading} disabled={loadingPolicies||!complete||!agreed} onPress={handleGoogle}/>
               {googleError ? <Text accessibilityLiveRegion="polite" className="mt-3 text-sm text-red-700">{googleError}</Text> : null}
             </>
           ) : (
@@ -224,7 +228,7 @@ export const AuthPromptCard: React.FC<{
                       onChangeText={(value) => setDealerDetails((current) => ({ ...current, [key]: value }))}
                       className="bg-slate-50 border border-slate-200 rounded-xl p-3" />;
                   })}
-                  <PolicyAgreement documents={visiblePolicies} checked={agreed} onChange={setAgreed} />
+                  {agreement}
                   {referralStatus ? <Text accessibilityLiveRegion="polite" className="text-slate-600">{referralStatus}</Text> : null}
                 </>
               ) : null}
@@ -269,13 +273,14 @@ export const AuthPromptCard: React.FC<{
               </View>
               <Button
                 title={register ? "Create dealer account" : "Sign in as dealer"}
-                variant="primary"
+                variant={register?"glow":"primary"}
                 loading={dealerLoading}
-                disabled={register && (loadingPolicies || (policyRequired && !agreed))}
+                disabled={register && (loadingPolicies || !complete || !agreed)}
                 onPress={handleDealerLogin}
               />
               <Button title={register ? "I already have an account" : "Register a dealership"} variant="ghost" size="sm" onPress={() => {
                 setPasswordVisible(false);
+                setAgreed(false);
                 setRegister((current) => !current);
               }} />
 

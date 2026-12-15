@@ -1,3 +1,5 @@
+import {RcTransferProgress} from "@/components/vehicle/RcTransfer";
+import {InspectionQueue} from "@/components/tools/InspectionQueue";
 import React, { useCallback, useEffect, useState } from "react";
 import {
   RefreshControl,
@@ -141,7 +143,7 @@ export default function BookingsScreen() {
 
   if (authLoading) {
     return (
-      <SafeAreaView className="flex-1 bg-[#F6F7F3] p-4" edges={["left", "right"]}>
+      <SafeAreaView className="flex-1 bg-market-canvas p-4" edges={["left", "right"]}>
         <ShimmerBlock height={110} borderRadius={24} />
         <ShimmerBlock height={180} borderRadius={24} style={{ marginTop: 16 }} />
       </SafeAreaView>
@@ -159,7 +161,7 @@ export default function BookingsScreen() {
   }
 
   return (
-    <SafeAreaView className="flex-1 bg-[#F6F7F3]" edges={["left", "right"]}>
+    <SafeAreaView className="flex-1 bg-market-canvas" edges={["left", "right"]}>
       <ScrollView
         contentContainerStyle={{ padding: 16, paddingBottom: 40, width: "100%", maxWidth: 880, alignSelf: "center" }}
         showsVerticalScrollIndicator={false}
@@ -222,6 +224,7 @@ export default function BookingsScreen() {
           />
         </View>
 
+        {incoming&&tab==="bookings"&& !loading&& <InspectionQueue admin={false}/>}
         {loading ? (
           <View className="gap-3">
             <ShimmerBlock height={150} borderRadius={24} />
@@ -403,13 +406,13 @@ export default function BookingsScreen() {
 
                   <View className="flex-row items-center gap-4 mt-3 bg-slate-50 rounded-2xl p-3">
                     <View className="flex-row items-center gap-1.5">
-                      <Ionicons name="calendar-outline" size={14} color="#2563EB" />
+                      <Ionicons name="calendar-outline" size={14} color="#2463EB" />
                       <Text className="text-xs font-bold text-slate-800">
                         {formatShortDate(td.scheduledDate)}
                       </Text>
                     </View>
                     <View className="flex-row items-center gap-1.5">
-                      <Ionicons name="time-outline" size={14} color="#2563EB" />
+                      <Ionicons name="time-outline" size={14} color="#2463EB" />
                       <Text className="text-xs font-bold text-slate-800">
                         {td.scheduledTime}
                       </Text>
@@ -499,7 +502,7 @@ export default function BookingsScreen() {
                       <Text className="text-[10px] font-bold text-slate-400 uppercase">
                         {incoming ? "Buyer offer" : "Your offer"}
                       </Text>
-                      <Text className="text-base font-black text-blue-700 mt-0.5">
+                      <Text className="text-base font-black text-market-primary-strong mt-0.5">
                         {formatINR(off.offeredPrice)}
                       </Text>
                     </View>
@@ -513,6 +516,7 @@ export default function BookingsScreen() {
                     </View>
                   </View>
 
+                  <RcTransferProgress request={off} incoming={incoming} refresh={loadAll} />
                   {off.dealerNotes || off.rejectionReason ? (
                     <Text className="text-xs text-slate-600 mt-2.5">
                       Dealer response: {off.dealerNotes || off.rejectionReason}
